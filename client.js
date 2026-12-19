@@ -2,6 +2,11 @@ window.__ModuleLoader__.load({
   id: 'dsh-gigaam-dictation',
   factory(require) {
     const React = require('react');
+    const {
+      Button, Input, Menu, SettingsForm, SettingsSecretField, SettingsValueField, Switch, Tag, Tooltip,
+      IconChevronDownOutlineRegular, IconCloseOutlineRegular, IconLoadingOutlineRegular,
+      IconMicrophoneOutlineRegular, IconStopFillRegular,
+    } = require('@deepseek-ai/dsh-client-ui-primitives/client');
     const h = React.createElement;
     const { useCallback, useEffect, useLayoutEffect, useRef, useState } = React;
 
@@ -69,15 +74,9 @@ window.__ModuleLoader__.load({
 
     const CSS = `
 .gd-root { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; flex: none; }
-.gd-trigger { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12px; font-weight: 500; line-height: 1; white-space: nowrap; cursor: pointer; }
-.gd-trigger:hover:not(:disabled) { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }
-.gd-trigger:focus-visible, .gd-round:focus-visible, .gd-insert:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
-.gd-trigger:disabled { opacity: .45; cursor: default; }
+.gd-root .gd-trigger { flex:none; width:28px; padding:0; }
 .gd-view { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: min(680px, 72vw); height: 32px; }
-.gd-round { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer; flex: none; }
-.gd-round:hover:not(:disabled) { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }
-.gd-round:disabled, .gd-insert:disabled { opacity: .45; cursor: default; }
-.gd-round.gd-stop { color: var(--dsw-alias-state-error-primary); }
+.gd-view .gd-round { flex:none; width:28px; padding:0; }
 .gd-status { display: inline-flex; align-items: center; gap: 6px; flex: none; font-size: 12px; color: var(--dsw-alias-label-secondary); white-space: nowrap; }
 .gd-time { font-size: 12px; color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .gd-preview { min-width: 0; flex: 1 1 120px; overflow: hidden; font-size: 12px; color: var(--dsw-alias-label-primary); text-overflow: ellipsis; white-space: nowrap; }
@@ -87,12 +86,10 @@ window.__ModuleLoader__.load({
 .gd-level span { display: block; width: 2px; height: 16px; border-radius: 1px; background: var(--dsw-alias-brand-primary); transform-origin: center; transition: transform .09s linear; }
 .gd-spinner { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; color: var(--dsw-alias-label-secondary); flex: none; }
 .gd-spinner svg { display: block; animation: gd-spin .9s linear infinite; }
-.gd-insert { height: 26px; padding: 0 10px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 7px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; line-height: 1; white-space: nowrap; cursor: pointer; flex: none; }
-.gd-insert:hover:not(:disabled) { border-color: var(--dsw-alias-border-l2); }
+.gd-view .gd-insert { flex:none; }
 .gd-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 @keyframes gd-spin { to { transform: rotate(360deg); } }
 @media (max-width: 760px) { .gd-badge { display: none; } .gd-view { max-width: 62vw; } }
-@media (max-width: 620px) { .gd-trigger-label { display: none; } .gd-trigger { padding: 0 5px; } }
 @media (prefers-reduced-motion: reduce) { .gd-spinner svg { animation: none; } .gd-level span { transition: none; } }
 `;
 
@@ -199,24 +196,8 @@ window.__ModuleLoader__.load({
     function apiStop(id, signal) { return apiRequest('/stop?id=' + encodeURIComponent(id), { method: 'POST', signal }); }
     function apiCancel(id) { void apiRequest('/cancel?id=' + encodeURIComponent(id), { method: 'POST' }).catch(() => {}); }
 
-    function IconMic({ size = 18 }) {
-      return h('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
-        h('rect', { x: 9, y: 3, width: 6, height: 11, rx: 3 }),
-        h('path', { d: 'M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7' }));
-    }
-    function IconStop({ size = 16 }) {
-      return h('svg', { width: size, height: size, viewBox: '0 0 24 24', 'aria-hidden': true },
-        h('rect', { x: 6, y: 6, width: 12, height: 12, rx: 2.5, fill: 'currentColor' }));
-    }
-    function IconClose({ size = 15 }) {
-      return h('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', 'aria-hidden': true },
-        h('path', { d: 'M6 6l12 12M18 6L6 18' }));
-    }
     function Spinner() {
-      return h('span', { className: 'gd-spinner', 'aria-hidden': true },
-        h('svg', { width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none' },
-          h('circle', { cx: 12, cy: 12, r: 8, stroke: 'currentColor', strokeWidth: 2, opacity: .22 }),
-          h('path', { d: 'M12 4a8 8 0 0 1 8 8', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' })));
+      return h('span', { className: 'gd-spinner', 'aria-hidden': true }, h(IconLoadingOutlineRegular, { size: 18 }));
     }
     function LevelBars({ level }) {
       const weights = [0.45, 0.8, 0.62, 1, 0.52];
@@ -227,6 +208,37 @@ window.__ModuleLoader__.load({
         }));
     }
 
+    function Choice({ label, options, value, disabled, onChange, missing }) {
+      const [open, setOpen] = useState(false);
+      const trigger = useRef(null);
+      const shown = open && !disabled;
+      const selected = options.find(([id]) => id === value)?.[1] ?? missing;
+      const close = useCallback(() => setOpen(false), []);
+      return h(Menu, {
+        open: shown, onClose: close, portal: true, autoFocus: true, minWidthFromAnchor: true,
+        selectedId: value, items: options.map(([id, text]) => ({ id, label: text })),
+        onSelect(id) {
+          close();
+          trigger.current?.focus({ preventScroll: true });
+          if (id !== value) onChange(id);
+        },
+        anchor: h(Button, {
+          ref: trigger, size: 'sm', disabled, 'aria-haspopup': 'menu', 'aria-expanded': shown,
+          'aria-label': label + ' · ' + selected, onClick: () => setOpen(!shown),
+        }, h('span', { className: 'gd-choice', title: selected }, selected), h(IconChevronDownOutlineRegular, { size: 14 })),
+      });
+    }
+
+    function group(title, ...children) {
+      return h('section', { className: 'gd-group', 'aria-label': title },
+        h('h3', null, title), h('div', { className: 'gd-card' }, ...children));
+    }
+
+    function row(label, control, hint, key) {
+      return h('div', { key, className: 'gd-row' },
+        h('div', { className: 'gd-copy' }, label, hint && h('p', { className: 'gd-hint' }, hint)), control);
+    }
+
     function Settings({ t }) {
       const ru = t('label') === RU.label;
       const tr = (a, b) => ru ? a : b;
@@ -234,7 +246,7 @@ window.__ModuleLoader__.load({
       const [draft, setDraft] = useState(null);
       const [password, setPassword] = useState('');
       const [inputs, setInputs] = useState([]);
-      const [busy, setBusy] = useState(false);
+      const [busy, setBusy] = useState('');
       const [error, setError] = useState('');
       const [notice, setNotice] = useState('');
       const [confirm, setConfirm] = useState(null);
@@ -257,12 +269,12 @@ window.__ModuleLoader__.load({
       }, [running, refresh]);
       if (!snapshot || !draft) return h('p', { role: 'status' }, error || tr('Загрузка…', 'Loading…'));
       const task = snapshot.task;
-      const locked = busy || running;
+      const locked = !!busy || running;
       const sameProxy = draft.proxy === snapshot.settings.proxy && draft.proxyUser === snapshot.settings.proxyUser;
-      const hasPassword = sameProxy && snapshot.proxyPasswordSet;
+      const hasPassword = sameProxy && !!snapshot.proxyPasswordSet;
       const changed = !!password || JSON.stringify(snapshot.settings) !== JSON.stringify(draft);
       async function command(action, id = '') {
-        setBusy(true); setError(''); setNotice(''); setConfirm(null);
+        setBusy(action); setError(''); setNotice(''); setConfirm(null);
         try {
           const result = await apiRequest('/' + action + '?id=' + encodeURIComponent(id), {
             method: 'POST', ...(action === 'settings' ? { body: JSON.stringify({ ...draft, proxyPassword: password || undefined }) } : {}),
@@ -270,143 +282,161 @@ window.__ModuleLoader__.load({
           if (action === 'settings') { setPassword(''); setSnapshot(result); setDraft(result.settings); setNotice(tr('Настройки сохранены', 'Settings saved')); }
           await refresh();
         } catch (e) { setError(humanError(e, t)); }
-        finally { setBusy(false); }
+        finally { setBusy(''); }
       }
-      const set = (key, value) => { setDraft({ ...draft, [key]: value }); setNotice(''); setError(''); setConfirm(null); };
-      const editProxy = (key, value) => {
-        setPassword('');
-        setDraft({ ...draft, [key]: value, ...(key === 'proxy' && !value ? { proxyUser: '' } : {}) });
+      const valid = (n, min, max) => Number.isInteger(n) && min <= n && n <= max;
+      const set = (key, value) => {
+        const patch = { [key]: value };
+        if (key === 'proxy' || key === 'proxyUser') setPassword('');
+        if (key === 'proxy' && !value) patch.proxyUser = '';
+        if (key === 'preload' && value && !valid(draft.idle, -1, 3600)) patch.idle = snapshot.settings.idle;
+        setDraft({ ...draft, ...patch });
         setNotice(''); setError(''); setConfirm(null);
       };
-      const row = (label, control) => h('label', { className: 'gd-row' }, h('span', null, label), control);
-      const select = (key, label, values) => row(label, h('select', {
-        value: draft[key], disabled: locked, onChange: e => set(key, e.target.value),
-      }, values.map(([value, name]) => h('option', { key: value, value }, name))));
-      const check = (key, label) => row(label, h('input', {
-        type: 'checkbox', checked: draft[key], disabled: locked, onChange: e => set(key, e.target.checked),
-      }));
-      const number = (key, label, min, max) => row(label, h('input', {
-        type: 'number', min, max, value: draft[key], disabled: locked, onChange: e => set(key, e.target.value === '' ? '' : Number(e.target.value)),
-      }));
-      const btn = (text, onClick, disabled = locked, primary = false) => h('button', {
-        type: 'button', onClick, disabled, className: primary ? 'gd-primary' : '',
-      }, text);
+      function discard() {
+        setDraft(snapshot.settings); setPassword(''); setError(''); setNotice(''); setConfirm(null);
+      }
+      const select = (key, label, options, hint) => row(label, h(Choice, {
+        label, options, value: draft[key], disabled: locked, onChange: value => set(key, value),
+        missing: tr('Недоступен', 'Unavailable'),
+      }), hint);
+      const toggle = (key, label, hint) => row(label, h(Switch, {
+        label, checked: draft[key], disabled: locked, onChange: value => set(key, value),
+      }), hint);
+      const invalid = !valid(draft.threads, 1, 32) || !valid(draft.idle, -1, 3600);
+      const number = (key, label, min, max, hint) => {
+        const bad = !valid(draft[key], min, max);
+        return row(label, h(Input, {
+          type: 'number', min, max, step: 1, disabled: locked, value: draft[key], className: 'gd-number',
+          'aria-label': label, 'aria-invalid': bad, 'aria-describedby': 'gd-' + key,
+          onChange: e => set(key, e.target.value === '' ? '' : Number(e.target.value)),
+        }), h('span', { id: 'gd-' + key, className: bad ? 'gd-invalid' : undefined },
+          bad ? tr('Введите целое число от ' + min + ' до ' + max, 'Enter an integer from ' + min + ' to ' + max) : hint));
+      };
+      const proxyField = (key, label, hint, placeholder) => h(SettingsValueField, {
+        id: 'gd-' + key, label, hint, placeholder, text: draft[key], disabled: locked,
+        onEdit: value => set(key, key === 'proxy' ? value.trim() : value),
+        overridden: false, invalid: false, overriddenLabel: '', resetLabel: '', invalidLabel: '', onReset: () => set(key, ''),
+      });
+      const btn = (text, onClick, disabled = locked, variant = 'outline') =>
+        h(Button, { variant, size: 'sm', disabled, onClick }, text);
+      const actions = (...children) => h('div', { className: 'gd-actions' }, ...children);
       const remove = (action, id, label) => confirm === action + id ?
-        h('span', { className: 'gd-actions' }, btn(tr('Подтвердить удаление', 'Confirm removal'), () => command(action, id)),
-          btn(tr('Оставить', 'Keep'), () => setConfirm(null))) :
-        btn(label, () => setConfirm(action + id));
+        actions(btn(tr('Подтвердить удаление', 'Confirm removal'), () => command(action, id)),
+          btn(tr('Оставить', 'Keep'), () => setConfirm(null), locked, 'ghost')) :
+        btn(label, () => setConfirm(action + id), locked || changed, 'ghost');
       const title = m => m.name + ' · ' + m.precision;
       const mb = value => (value / 1048576).toFixed(1) + tr(' МиБ', ' MiB');
       const provider = { cpu: 'CPU', cuda: 'NVIDIA CUDA 13', directml: 'DirectML · Windows', coreml: 'Core ML · macOS' };
       const current = snapshot.models.find(m => m.id === snapshot.settings.model);
-      return h('div', { className: 'gd-settings' },
-        h('style', null, SETTINGS_CSS),
-        h('h2', null, t('label') + ' GigaAM'),
-        h('p', null, tr('Речь обрабатывается на компьютере с сервером Harness. Записи и расшифровки плагин не сохраняет.',
-          'Speech is processed on the computer running the Harness server. The plugin stores no recordings or transcripts.')),
-        h('div', { className: 'gd-block' },
-          select('model', tr('Модель', 'Model'), snapshot.models.map(m => [m.id, title(m)])),
-          select('provider', tr('Устройство', 'Device'), snapshot.providers.map(p => [p, provider[p]])),
-          select('microphone', tr('Микрофон', 'Microphone'), [['', tr('Системный', 'System default')],
-            ...inputs.map((d, i) => [d.deviceId, d.label || t('label') + ' ' + (i + 1)])]),
-          select('preview', tr('Обновление текста', 'Preview'), [
-            ['live', tr('Часто', 'Frequent')], ['balanced', tr('Сбалансированно', 'Balanced')],
-            ['eco', tr('Экономно', 'Eco')], ['final', tr('Только итог', 'On stop only')]]),
-          number('threads', tr('Потоки CPU (1–32)', 'CPU threads (1–32)'), 1, 32),
-          check('preload', tr('Прогревать и держать модель в памяти', 'Preload and keep in memory')),
-          !draft.preload && number('idle', tr('Выгружать через, с (0 — сразу, −1 — никогда)', 'Unload after seconds (0 now, −1 never)'), -1, 3600),
-          check('autoDownload', tr('Скачивать недостающее при запуске диктовки', 'Download missing files on first use')),
-          row(tr('Прокси для загрузок', 'Download proxy'), h('input', {
-            type: 'url', value: draft.proxy, autoComplete: 'off', placeholder: 'socks5h://127.0.0.1:1080',
-            disabled: locked, onChange: e => editProxy('proxy', e.target.value.trim()),
-          })),
-          h('p', null, tr('HTTP, HTTPS, SOCKS5 или SOCKS5H. Вариант SOCKS5H выполняет DNS-запросы через прокси.',
-            'HTTP, HTTPS, SOCKS5 or SOCKS5H. SOCKS5H resolves names through the proxy.')),
-          draft.proxy && row(tr('Логин прокси', 'Proxy username'), h('input', {
-            type: 'text', autoComplete: 'off', disabled: locked, value: draft.proxyUser, spellCheck: false,
-            placeholder: tr('Необязательно', 'Optional'), onChange: e => editProxy('proxyUser', e.target.value),
-          })),
-          draft.proxy && draft.proxyUser && row(tr('Пароль прокси', 'Proxy password'), h('input', {
-            type: 'password', autoComplete: 'new-password', value: password, disabled: locked,
-            placeholder: hasPassword ? tr('Уже задан', 'Already set') : tr('Введите пароль', 'Enter password'),
-            onChange: e => { setPassword(e.target.value); setNotice(''); setError(''); },
-          })),
-          draft.proxy && draft.proxyUser && h('p', null, tr('Пароль действует до перезапуска плагина. Чтобы отключить авторизацию, очистите логин и сохраните настройки.',
-            'The password is kept until plugin restart. Clear the username and save to disable authentication.')),
-          check('debug', tr('Диагностика в памяти', 'In-memory diagnostics'))),
-        h('p', null, tr('При нехватке памяти выберите INT4. Для снижения нагрузки используйте «Экономно» или «Только итог». Список микрофонов доступен после выдачи разрешения.',
-          'Try INT4 for lower memory use and Eco or On stop only for less CPU work. Devices appear after microphone permission.')),
-        draft.provider === 'cuda' && h('p', null, tr('Для CUDA нужны совместимый драйвер NVIDIA и около 2 ГБ дополнительных библиотек.', 'CUDA requires a compatible NVIDIA driver and about 2 GB of extra libraries.')),
-        h('div', { className: 'gd-actions' }, btn(tr('Сохранить', 'Save'), () => command('settings'), !changed || locked, true),
-          btn(tr('Сбросить изменения', 'Revert changes'), () => { setPassword(''); setDraft(snapshot.settings); setError(''); }, !changed || locked),
-          h('span', { role: 'status' }, changed ? tr('Сохраните изменения перед загрузкой.', 'Save changes before downloading.') : notice)),
-        error && h('p', { role: 'alert' }, error),
-        h('h3', null, tr('Модели на компьютере', 'Local models')),
-        h('div', { className: 'gd-block' }, snapshot.models.map(m => h('div', { key: m.id, className: 'gd-row' },
-          h('div', null, h('strong', null, title(m)), h('p', null, mb(m.bytes) + ' / ' + mb(m.size)),
-            m.complete && h('small', null, tr('Скачано', 'Downloaded'))),
-          h('div', { className: 'gd-actions' },
+      const formLabels = {
+        unavailable: tr('Настройки недоступны.', 'Settings unavailable.'),
+        readOnly: tr('Настройки доступны только для чтения.', 'Settings are read-only.'),
+        saveFailed: error, save: tr('Сохранить', 'Save'), saving: tr('Сохранение…', 'Saving…'),
+      };
+      const formState = {
+        available: true, writable: true, dirty: changed, invalid: invalid || locked,
+        saving: busy === 'settings', failed: !!error && changed,
+      };
+      const recognition = group(tr('Распознавание', 'Recognition'),
+        select('model', tr('Модель', 'Model'), snapshot.models.map(m => [m.id, title(m)]),
+          tr('INT4 занимает меньше памяти.', 'INT4 uses less memory.')),
+        select('provider', tr('Устройство', 'Device'), snapshot.providers.map(p => [p, provider[p]]),
+          draft.provider === 'cuda' && tr('Для CUDA нужен драйвер NVIDIA и ещё около 2 ГБ на диске.', 'CUDA needs an NVIDIA driver and about 2 GB of additional disk space.')),
+        select('microphone', tr('Микрофон', 'Microphone'), [['', tr('Системный', 'System default')],
+          ...inputs.map((d, i) => [d.deviceId, d.label || tr('Микрофон ', 'Microphone ') + (i + 1)])],
+          !inputs.length && tr('Дайте доступ к микрофону, чтобы выбрать вход.', 'Allow microphone access to choose an input.')),
+        select('preview', tr('Обновление текста', 'Preview'), [
+          ['live', tr('Часто', 'Frequent')], ['balanced', tr('Сбалансированно', 'Balanced')],
+          ['eco', tr('Экономно', 'Eco')], ['final', tr('Только итог', 'On stop only')]],
+          tr('«Экономно» и «Только итог» снижают нагрузку на процессор.', 'Eco and On stop only reduce CPU use.')));
+      const resources = group(tr('Производительность', 'Performance'),
+        number('threads', tr('Потоки CPU', 'CPU threads'), 1, 32, tr('От 1 до 32', '1 to 32')),
+        toggle('preload', tr('Прогревать и держать модель в памяти', 'Preload and keep in memory')),
+        !draft.preload && number('idle', tr('Выгрузка после простоя, с', 'Unload after idle time (seconds)'), -1, 3600,
+          tr('0 — сразу после записи, −1 — никогда.', '0 for immediate unloading, −1 to keep loaded.')));
+      const downloads = group(tr('Загрузка файлов', 'Downloads'),
+        toggle('autoDownload', tr('Скачивать недостающее при запуске диктовки', 'Download missing files on first use')),
+        proxyField('proxy', tr('Прокси для загрузок', 'Download proxy'),
+          tr('HTTP, HTTPS, SOCKS5 или SOCKS5H. В режиме SOCKS5H имена сайтов определяет прокси.',
+            'HTTP, HTTPS, SOCKS5 or SOCKS5H. SOCKS5H resolves names through the proxy.'), 'socks5h://127.0.0.1:1080'),
+        draft.proxy && proxyField('proxyUser', tr('Логин прокси', 'Proxy username'), undefined, tr('Необязательно', 'Optional')),
+        draft.proxy && draft.proxyUser && h(SettingsSecretField, {
+          id: 'gd-proxy-password', label: tr('Пароль прокси', 'Proxy password'), configured: hasPassword,
+          stateLabel: hasPassword ? tr('Задан', 'Set') : tr('Не задан', 'Not set'),
+          text: password, disabled: locked, onEdit: value => { setPassword(value); setNotice(''); setError(''); },
+          hint: tr('Пароль действует до перезапуска плагина. Чтобы отключить авторизацию, очистите логин.',
+            'The password lasts until plugin restart. Clear the username to disable authentication.'),
+        }));
+      const diagnostics = group(tr('Диагностика', 'Diagnostics'),
+        toggle('debug', tr('Диагностика в памяти', 'In-memory diagnostics'),
+          tr('При отключении история очищается. Лимит — 80 событий.', 'Keeps up to 80 events. Turn off to clear.')),
+        snapshot.settings.debug && draft.debug && h('div', { className: 'gd-events' },
+          btn(tr('Обновить', 'Refresh'), () => refresh().catch(() => setError(t('error.bridge')))),
+          h('pre', null, JSON.stringify({ engine: snapshot.engine, events: snapshot.diagnostics }, null, 2))));
+      const models = group(tr('Модели на компьютере', 'Local models'),
+        ...snapshot.models.map(m => row(
+          actions(title(m), m.complete && h(Tag, { tone: 'success' }, tr('Скачано', 'Downloaded'))),
+          actions(
             btn(m.complete ? tr('Исправить', 'Repair') : m.bytes ? tr('Докачать', 'Resume') : tr('Скачать', 'Download'),
               () => command('download', m.id), locked || changed),
             m.complete && btn(tr('Проверить', 'Verify'), () => command('verify', m.id)),
-            m.present && remove('remove', m.id, tr('Удалить', 'Delete')))))),
-        task.state !== 'idle' && h('div', { className: 'gd-actions', role: 'status' },
-          task.state === 'running' ? tr('Подготовка · ', 'Preparing · ') + task.step :
-            task.error || tr('Проверка завершена. Файлы готовы.', 'Verified and ready.'),
-          running && btn(tr('Приостановить', 'Pause'), () => command('pause', task.id), busy)),
-        h('h3', null, tr('Среда распознавания', 'Runtime')),
-        h('div', { className: 'gd-actions' },
-          provider[snapshot.settings.provider] + ' · ' + (snapshot.runtimeReady ? tr('установлена', 'installed') : tr('не установлена', 'missing')),
-          !snapshot.runtimeReady && btn(tr('Подготовить модель и среду', 'Prepare model and runtime'), () => command('download', current.id), locked || changed),
+            m.present && remove('remove', m.id, tr('Удалить', 'Delete'))),
+          mb(m.bytes) + ' / ' + mb(m.size), m.id)));
+      const environment = group(tr('Среда распознавания', 'Runtime'),
+        row(actions(provider[snapshot.settings.provider],
+          h(Tag, { tone: snapshot.runtimeReady ? 'success' : 'neutral' },
+            snapshot.runtimeReady ? tr('Установлена', 'Installed') : tr('Не установлена', 'Not installed'))),
+        actions(
+          !snapshot.runtimeReady && btn(tr('Подготовить модель и среду', 'Prepare model and runtime'),
+            () => command('download', current.id), locked || changed),
           snapshot.engineLoaded && btn(tr('Освободить память', 'Unload'), () => command('unload')),
-          snapshot.runtimeReady && remove('clear-runtime', '', tr('Удалить библиотеки', 'Remove libraries'))),
-        snapshot.settings.debug && h('details', { open: true }, h('summary', null, tr('Диагностика · до 80 событий', 'Diagnostics · last 80 events')),
-          btn(tr('Обновить', 'Refresh'), () => refresh().catch(() => setError(t('error.bridge')))),
-          h('pre', null, JSON.stringify({ engine: snapshot.engine, events: snapshot.diagnostics }, null, 2))));
+          snapshot.runtimeReady && remove('clear-runtime', '', tr('Удалить библиотеки', 'Remove libraries')))));
+      return h('div', { className: 'gd-settings' },
+        h('style', null, SETTINGS_CSS),
+        h('header', null, h('h2', null, t('label') + ' GigaAM'),
+          h('p', { className: 'gd-hint' }, tr('Речь обрабатывается на компьютере с сервером Harness. Плагин не сохраняет записи и расшифровки.',
+            'Speech is processed on the computer running the Harness server. The plugin stores no recordings or transcripts.'))),
+        h(SettingsForm, {
+          labels: formLabels, state: formState, onSave: () => command('settings'), onDiscard: discard,
+        }, h('div', { className: 'gd-groups' }, recognition, resources, downloads, diagnostics),
+        changed && h('div', { className: 'gd-dirty' },
+          h('span', { role: 'status' }, tr('Сохраните изменения перед загрузкой.', 'Save changes before downloading.')),
+          btn(tr('Сбросить изменения', 'Revert changes'), discard, locked, 'ghost'))),
+        !changed && (error || notice) && h('div', { role: error ? 'alert' : 'status' }, error || notice),
+        models,
+        task.state !== 'idle' && h('div', { className: 'gd-actions', role: task.state === 'error' ? 'alert' : 'status' },
+          running ? tr('Подготовка · ', 'Preparing · ') + task.step :
+            task.error || tr('Проверка завершена. Файлы готовы.', 'Verified and ready.'),
+          running && btn(tr('Приостановить', 'Pause'), () => command('pause', task.id), !!busy)),
+        environment);
     }
 
+    // Harness owns all control styling. Only the section layout is local.
     const SETTINGS_CSS = `
-.gd-settings { width:100%; max-width:780px; margin:0 auto; box-sizing:border-box; padding:16px 20px 36px; font-size:14px; line-height:1.5; color:var(--dsw-alias-label-primary); }
-.gd-settings h2 { margin:0; font-size:20px; } .gd-settings h3 { font-size:15px; margin:24px 0 8px; }
-.gd-settings p,.gd-settings small { font-size:13px; color:var(--dsw-alias-label-secondary); margin:5px 0 10px; }
-.gd-settings .gd-block { padding:0 14px; border:1px solid var(--dsw-alias-border-l1); border-radius:12px; }
-.gd-settings .gd-row,.gd-settings .gd-actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
-.gd-settings .gd-actions { margin:6px 0; }
-.gd-settings .gd-row { justify-content:space-between; min-height:34px; padding:9px 0; }
-.gd-settings .gd-row+.gd-row { border-top:1px solid var(--dsw-alias-border-l1); }
-.gd-settings button,.gd-settings select,.gd-settings input { font:inherit; font-size:13px; color:inherit; background:var(--dsw-alias-bg-layer-2); padding:6px 10px; border:1px solid var(--dsw-alias-border-l1); border-radius:8px; max-width:100%; box-sizing:border-box; }
-.gd-settings input:is([type=url],[type=text],[type=password]),.gd-settings select { width:230px; }
-.gd-settings input[type=checkbox] { accent-color:var(--dsw-alias-brand-primary); width:17px; height:17px; }
-.gd-settings button { min-height:32px; line-height:18px; font-weight:500; }
-.gd-settings button:not(:disabled) { cursor:pointer; }
-.gd-settings button:hover:not(:disabled) { border-color:var(--dsw-alias-brand-primary); }
-.gd-settings button.gd-primary {
-  color:var(--dsw-alias-label-primary-foreground, #fff);
-  background:var(--dsw-alias-button-primary-fill, #284ec4);
-  border-color:transparent;
+.gd-settings,.gd-settings .gd-groups,.gd-settings .gd-group { display:flex; flex-direction:column; min-width:0; gap:28px; }
+.gd-settings { width:100%; padding:8px 0; font-size:13px; line-height:1.5; color:var(--dsw-alias-label-primary); }
+.gd-settings h2,.gd-settings h3 { margin:0; font-weight:500; }
+.gd-settings h2 { font-size:18px; line-height:28px; }
+.gd-settings h3 { font-size:13px; line-height:22px; }
+.gd-settings .gd-group { gap:10px; container-type:inline-size; }
+.gd-settings .gd-card { min-width:0; padding:0 16px; border:.5px solid var(--dsw-alias-settings-card-stroke); border-radius:var(--dsw-radius-xl); background:var(--dsw-alias-settings-card-fill); }
+.gd-settings .gd-row,.gd-settings .gd-actions,.gd-settings .gd-dirty { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-width:0; }
+.gd-settings .gd-row,.gd-settings .gd-dirty { justify-content:space-between; }
+.gd-settings .gd-row { padding:12px 0; min-height:28px; }
+.gd-settings .gd-row:not(:last-child) { border-bottom:.5px solid var(--dsw-alias-border-l2); }
+.gd-settings .gd-copy { flex:1 1 174px; min-width:0; overflow-wrap:anywhere; }
+.gd-settings .gd-hint,.gd-settings .gd-dirty { color:var(--dsw-alias-label-secondary); font-size:12px; margin:4px 0 0; }
+.gd-settings .gd-dirty { margin-top:16px; }
+.gd-settings .gd-choice { max-width:min(216px,55cqi); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.gd-settings .gd-number { width:88px; }
+@container (max-width:380px) {
+  .gd-settings .gd-row:has(.gd-choice) .gd-copy { flex-basis:100%; }
+  .gd-settings .gd-choice { max-width:calc(100cqi - 80px); }
 }
-.gd-settings button.gd-primary:hover:not(:disabled) {
-  background:var(--dsw-alias-button-primary-hover, #203d99);
-  border-color:transparent;
-}
-.gd-settings button:disabled {
-  opacity:1;
-  color:var(--dsw-alias-label-secondary, #555b65);
-  background:var(--dsw-alias-button-primary-dimmed, #e9ecf2);
-  border-color:transparent;
-  cursor:not-allowed;
-}
-.gd-settings :is(button, input, select):focus-visible {
-  outline:2px solid var(--dsw-alias-state-business-primary, #4176e6);
-  outline-offset:2px;
-}
-.gd-settings .gd-row > :first-child { min-width:0; overflow-wrap:anywhere; }
-@media (max-width:540px) {
-  .gd-settings { padding-inline:12px; }
-  .gd-settings input:is([type=url],[type=text],[type=password]),.gd-settings select { width:100%; }
-}
-.gd-settings [role=alert] { color:var(--dsw-alias-state-error-primary); }
-.gd-settings details { margin-top:16px; } .gd-settings pre { font-size:12px; overflow:auto; max-height:280px; }
+.gd-settings [role=alert],.gd-settings .gd-invalid { color:var(--dsw-alias-label-error); }
+.gd-settings .gd-events { padding:12px 0; }
+.gd-settings pre { font-size:12px; overflow:auto; max-height:280px; }
 `;
 
     function Dictation(props) {
@@ -986,16 +1016,16 @@ window.__ModuleLoader__.load({
       }, []);
 
       const trigger = h('span', { className: 'gd-root' },
-        h('button', {
-          ref: triggerRef,
-          type: 'button', className: 'gd-trigger', disabled: locked,
-          'aria-label': t('start'), title: t('triggerTitle'),
-          onMouseDown: preventFocusSteal,
-          onClick: event => {
-            keyboardFlowRef.current = event.detail === 0 || document.activeElement === triggerRef.current;
-            void startSession();
-          },
-        }, h(IconMic, { size: 18 }), h('span', { className: 'gd-trigger-label' }, t('label'))),
+        h(Tooltip, { label: t('triggerTitle'), side: 'top', portal: true, disabled: locked },
+          h('span', { className: 'gd-root' },
+            h(Button, {
+              ref: triggerRef, size: 'sm', className: 'gd-trigger', disabled: locked,
+              'aria-label': t('start'), onMouseDown: preventFocusSteal,
+              onClick: event => {
+                keyboardFlowRef.current = event.detail === 0 || document.activeElement === triggerRef.current;
+                void startSession();
+              },
+            }, h(IconMicrophoneOutlineRegular, { size: 18 })))),
         h('span', { className: 'gd-sr', role: 'status', 'aria-live': 'polite' }, announcement),
         h('style', null, CSS));
 
@@ -1004,7 +1034,7 @@ window.__ModuleLoader__.load({
       const isBusy = phase === 'starting' || phase === 'finishing' || phase === 'recording';
       const statusText = phase === 'starting' ? t('starting') : phase === 'recording' ? t('recording') : phase === 'finishing' ? t('finishing') : phase === 'ready' ? t('ready') : '';
       const children = [h('style', { key: 'style' }, CSS)];
-      children.push(h('button', {
+      children.push(h(Button, { size: 'sm',
         key: 'cancel', ref: cancelRef, type: 'button', className: 'gd-round',
         'aria-label': t(phase === 'error' ? 'close' : 'cancel'), title: t(phase === 'error' ? 'close' : 'cancel'),
         disabled: false,
@@ -1014,7 +1044,7 @@ window.__ModuleLoader__.load({
           else if (phase === 'ready') discardPending();
           else cancelActive();
         },
-      }, h(IconClose, { size: 15 })));
+      }, h(IconCloseOutlineRegular, { size: 15 })));
 
       if (phase === 'starting' || phase === 'finishing') children.push(h(Spinner, { key: 'spinner' }));
       else if (phase === 'recording') children.push(h(LevelBars, { key: 'level', level }));
@@ -1024,7 +1054,7 @@ window.__ModuleLoader__.load({
 
       if (phase === 'error') {
         children.push(h('span', { key: 'error', className: 'gd-error', role: 'alert', title: errorText }, errorText));
-        children.push(h('button', {
+        children.push(h(Button, { size: 'sm',
           key: 'retry', ref: retryRef, type: 'button', className: 'gd-round', 'aria-label': t('retry'), title: t('retry'),
           disabled: locked || !!(runRef.current),
           onMouseDown: preventFocusSteal,
@@ -1033,13 +1063,13 @@ window.__ModuleLoader__.load({
             setErrorText('');
             void startSession();
           },
-        }, h(IconMic, { size: 17 })));
+        }, h(IconMicrophoneOutlineRegular, { size: 17 })));
       } else if (!liveInDraft && preview && (phase === 'recording' || phase === 'finishing' || phase === 'ready')) {
         children.push(h('span', { key: 'preview', className: 'gd-preview', title: preview, 'aria-label': t('preview'), 'aria-live': 'off' }, preview));
       }
 
       if (phase === 'ready' && pendingText) {
-        children.push(h('button', { key: 'insert', ref: insertRef, type: 'button', className: 'gd-insert', disabled: locked, onMouseDown: preventFocusSteal, onClick: insertPending }, t('insert')));
+        children.push(h(Button, { size: 'sm', key: 'insert', ref: insertRef, type: 'button', className: 'gd-insert', disabled: locked, onMouseDown: preventFocusSteal, onClick: insertPending }, t('insert')));
       }
 
       if (badge && (phase === 'starting' || phase === 'recording' || phase === 'finishing' || phase === 'ready')) {
@@ -1047,11 +1077,11 @@ window.__ModuleLoader__.load({
       }
 
       if (phase === 'recording') {
-        children.push(h('button', {
-          key: 'stop', ref: stopRef, type: 'button', className: 'gd-round gd-stop', 'aria-label': t('stop'), title: t('stop'),
+        children.push(h(Button, { size: 'sm',
+          key: 'stop', ref: stopRef, type: 'button', className: 'gd-round', 'aria-label': t('stop'), title: t('stop'),
           onMouseDown: preventFocusSteal,
           onClick: () => { void finishSession(runRef.current); },
-        }, h(IconStop, { size: 16 })));
+        }, h(IconStopFillRegular, { size: 16 })));
       }
 
       children.push(h('span', { key: 'announce', className: 'gd-sr', role: 'status', 'aria-live': 'polite' }, announcement));
