@@ -115,4 +115,4 @@ dsh-gigaam-dictation
 dsh plugin --profile web add dsh-gigaam-dictation
 ```
 
-[Сообщить об ошибке](https://github.com/WeslyG/dsh-gigaam-dictation/issues) · [Проверки Windows и macOS](https://github.com/WeslyG/dsh-gigaam-dictation/actions/workflows/check.yml) · [Разработка](agent.md) · [Лицензия MIT](LICENSE) · [Сторонние компоненты](THIRD_PARTY_NOTICES.md)
+[Сообщить об ошибке](https://github.com/WeslyG/dsh-gigaam-dictation/issues) · [Проверки Windows и macOS](https://github.com/WeslyG/dsh-gigaam-dictation/actions/workflows/check.yml) · [Разработка](AGENTS.md) · [Лицензия MIT](LICENSE) · [Сторонние компоненты](THIRD_PARTY_NOTICES.md)

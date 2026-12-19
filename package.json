@@ -44,7 +44,6 @@
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
-    "agent.md",
     "AGENTS.md",
     "runtime/worker.py",
     "models-catalog/*.json",
