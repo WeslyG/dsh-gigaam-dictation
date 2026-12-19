@@ -205,7 +205,9 @@ export function createHost(root = dataRoot, makeEngine = (...args) => new Gigaam
         const result = await engine.finish();
         session = null;
         idle();
-        log('finish', { seconds: result.audioSeconds, ms: result.inferenceMs, decodes: result.decodes });
+        const event = !result.text && ['no_signal', 'too_quiet', 'unclear'].includes(result.reason)
+          ? result.reason : 'finish';
+        log(event, { seconds: result.audioSeconds, ms: result.inferenceMs, decodes: result.decodes });
         return result;
       }
       if (action !== 'audio') fail('Неизвестная команда.', 'not_found', 404);

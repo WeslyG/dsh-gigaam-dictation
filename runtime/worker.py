@@ -18,10 +18,57 @@ import numpy as np
 SR = 16000
 N_FFT = 320
 HOP = 160
-DECODE_STEP = 6400          # about 0.4 s of new audio between preview decodes
 MIN_DECODE = 5120           # do not score a fragment shorter than 0.32 s
 MAX_SAMPLES = 470000        # 29.375 s; keeps log-mel frames below the graph's 3000 limit
 PAD_TO = 16320              # short fragments are padded to just over one second
+FRAME = SR // 50            # 20 ms, 50 Hz per FFT bin
+MIN_RMS = 0.0005            # about -66 dBFS, before padding
+CONTEXT = SR                # keep consonants and pauses around the voiced part
+WINDOW = np.hanning(FRAME).astype(np.float32)
+
+
+def speech_window(audio: np.ndarray) -> tuple[tuple[int, int] | None, str]:
+    """Cheap prefilter, shared by previews, final results and long-recording splits."""
+    count = len(audio) // FRAME
+    if not count:
+        return None, "unclear" if np.any(audio) else "no_signal"
+    frames = audio[:count * FRAME].reshape(count, FRAME)
+    centered = frames - frames.mean(axis=1, keepdims=True)
+    rms = np.sqrt(np.mean(centered ** 2, axis=1))
+    peak = float(rms.max())
+    if peak < MIN_RMS:
+        return None, "no_signal" if peak < 2 / 32768 else "too_quiet"
+
+    # Measure variation against the recording's own background. A quiet voice in
+    # a quiet room can pass even when a louder, steady fan fails.
+    active = rms >= max(MIN_RMS, 1.8 * np.percentile(rms, 20))
+    # A saturated input can look periodic even with no voice.
+    active &= np.mean(np.abs(frames) >= .999, axis=1) < .15
+    if active.sum() < 4:
+        return None, "unclear"
+    power = np.abs(np.fft.rfft(centered[active] * WINDOW)) ** 2
+    total = power.sum(axis=1)
+    band = power[:, 2:81].sum(axis=1)
+    narrow = (power[:, :-2] + power[:, 1:-1] + power[:, 2:]).max(axis=1)
+    # Require some spectral peaks in the speech band, but reject a single pure
+    # tone. Four frames in 200 ms rule out isolated clicks without requiring a pause.
+    voiced = ((band > .60 * total) & (power.max(axis=1) > .085 * total)
+              & (narrow < .97 * total))
+    hits = np.flatnonzero(active)[voiced]
+    if len(hits) < 4 or not np.any(hits[3:] - hits[:-3] < 10):
+        return None, "unclear"
+    start = max(0, int(hits[0]) * FRAME - CONTEXT)
+    end = min(len(audio), (int(hits[-1]) + 1) * FRAME + CONTEXT)
+    return (start, end), ""
+
+
+def confirmed_text(text: str, raw: str | None) -> str:
+    """The raw and punctuated heads share one inference. Numbers may differ."""
+    if not any(c.isalnum() for c in text):
+        return ""
+    if raw is not None and not any(c.isalnum() for c in raw):
+        return ""
+    return text
 
 
 def join_text(left: str, right: str) -> str:
@@ -86,6 +133,7 @@ class GigaEngine:
             for head in self.cfg["heads"]
         }
         self.e2e_index = self.cfg["heads"].index("e2e")
+        self.raw_index = self.cfg["heads"].index("raw") if "raw" in self.sp else None
         available = list(ort.get_available_providers())
         target = {"cpu": "CPUExecutionProvider", "cuda": "CUDAExecutionProvider",
                   "directml": "DmlExecutionProvider", "coreml": "CoreMLExecutionProvider"}[provider]
@@ -161,7 +209,11 @@ class GigaEngine:
         t2 = time.perf_counter()
         row = tokens[:, self.e2e_index, 0]
         text = self.sp["e2e"].decode(row[row >= 0].tolist()).strip()
-        return text, {
+        raw = None
+        if text and self.raw_index is not None:
+            row = tokens[:, self.raw_index, 0]
+            raw = self.sp["raw"].decode(row[row >= 0].tolist())
+        return confirmed_text(text, raw), {
             "inferenceMs": round((t2 - t0) * 1000.0, 1),
             "featureMs": round((t0 - started) * 1000.0, 1),
             "encoderMs": round((t1 - t0) * 1000.0, 1),
@@ -188,14 +240,24 @@ class Session:
 
     def __init__(self, engine: GigaEngine):
         self.engine = engine
-        self.buf = np.empty(0, dtype=np.float32)
-        self.committed = ""
-        self.preview = ""
-        self.last_decode_len = 0
-        self.total_samples = 0
-        self.decodes = 0
-        self.last = {"inferenceMs": 0.0, "totalMs": 0.0}
-        self.closed = False
+        self.start()
+
+    def _decode_fragment(self, audio: np.ndarray) -> str:
+        bounds, reason = speech_window(audio)
+        if bounds is None:
+            self.reason = reason
+            self.last_window = None
+            return ""
+        # This buffer only grows until a split. Reuse exactly the same samples
+        # when the user pauses, including when Stop follows the last preview.
+        if bounds == self.last_window:
+            return self.preview
+        lo, hi = bounds
+        text, self.last = self.engine.decode(audio[lo:hi])
+        self.last_window = bounds
+        self.reason = "" if text else "unclear"
+        self.decodes += 1
+        return text
 
     @staticmethod
     def _split_point(buf: np.ndarray, incoming: int) -> int:
@@ -250,17 +312,18 @@ class Session:
             split = self._split_point(self.buf, incoming)
             left = self.buf[:split]
             self.buf = self.buf[split:].copy()
-            text, info = self.engine.decode(left)
+            text = self._decode_fragment(left)
             self.committed = join_text(self.committed, text)
             self.last_decode_len = 0
+            self.last_window = None
             self.preview = ""
-            self.decodes += 1
-            self.last = info
         if len(self.buf) + incoming > MAX_SAMPLES:
             # Pathological, still-speech overflow: trim the oldest samples to stay inside the graph limit.
             cut = len(self.buf) + incoming - MAX_SAMPLES
             self.buf = self.buf[cut:].copy()
             self.last_decode_len = 0
+            self.last_window = None
+            self.preview = ""
 
     def _refresh_preview(self, force: bool) -> None:
         length = len(self.buf)
@@ -278,14 +341,8 @@ class Session:
             return
         if force and length == self.last_decode_len:
             return
-        if force and length < 800:
-            self.preview = ""
-            return
-        text, info = self.engine.decode(self.buf)
-        self.preview = text
+        self.preview = self._decode_fragment(self.buf)
         self.last_decode_len = length
-        self.decodes += 1
-        self.last = info
 
     def text(self) -> str:
         return join_text(self.committed, self.preview)
@@ -309,6 +366,8 @@ class Session:
         self.committed = ""
         self.preview = ""
         self.last_decode_len = 0
+        self.last_window = None
+        self.reason = "no_signal"
         self.total_samples = 0
         self.decodes = 0
         self.last = {"inferenceMs": 0.0, "totalMs": 0.0}
@@ -331,6 +390,8 @@ class Session:
     def finish(self) -> dict:
         self._refresh_preview(True)
         result = self.state()
+        if not result["text"]:
+            result["reason"] = self.reason
         self.closed = True
         self.buf = np.empty(0, dtype=np.float32)
         return result
@@ -359,7 +420,7 @@ class Worker:
         if cmd == "start":
             engine = self.ensure_engine()
             self.session = Session(engine)
-            state = self.session.start()
+            state = self.session.state()
             return {"ok": True, **state}
         if cmd == "warm":
             engine = self.ensure_engine()

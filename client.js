@@ -32,6 +32,9 @@ window.__ModuleLoader__.load({
       'announce.done': 'Готово. Текст в поле ввода.',
       'announce.cancelled': 'Диктовка отменена.',
       empty: 'Речь не распознана. Попробуйте ещё раз.',
+      'error.no_signal': 'Нет звука. Проверьте, включён ли микрофон.',
+      'error.too_quiet': 'Слишком тихо. Попробуйте говорить ближе к микрофону.',
+      'error.unclear': 'Не удалось разобрать речь. Повторите в тишине.',
       locked: 'Поле ввода сейчас заблокировано. Вставьте текст, когда оно освободится.',
       'error.mic_permission': 'Нет доступа к микрофону. Разрешите доступ для Harness или браузера в настройках системы и повторите.',
       'error.mic_missing': 'Микрофон не найден. Подключите его и повторите.',
@@ -61,6 +64,9 @@ window.__ModuleLoader__.load({
       'announce.done': 'Done. The text is in the composer.',
       'announce.cancelled': 'Dictation cancelled.',
       empty: 'No speech was recognized. Try again.',
+      'error.no_signal': 'No sound. Check that your microphone is on.',
+      'error.too_quiet': 'Too quiet. Try speaking closer to the microphone.',
+      'error.unclear': 'Could not make out the words. Try again in a quieter place.',
       locked: 'The composer is busy. Insert the text when it is editable again.',
       'error.mic_permission': 'Microphone access was denied. Allow microphone access for Harness or your browser in system settings and try again.',
       'error.mic_missing': 'No microphone was found. Connect one and try again.',
@@ -297,6 +303,9 @@ window.__ModuleLoader__.load({
       const names = {
         start: tr('Диктовка началась', 'Dictation started'),
         finish: tr('Диктовка завершена', 'Dictation finished'),
+        no_signal: tr('Микрофон не передал звук', 'No audio from the microphone'),
+        too_quiet: tr('Звук слишком тихий', 'Audio too quiet'),
+        unclear: tr('Не удалось разобрать речь', 'No clear speech detected'),
         cancel: tr('Диктовка отменена', 'Dictation cancelled'),
         ready: tr('Файлы модели проверены', 'Model files verified'),
         paused: tr('Загрузка приостановлена', 'Download paused'),
@@ -324,8 +333,8 @@ window.__ModuleLoader__.load({
         if (event.provider) details.push(event.provider.toUpperCase());
         if (event.step) details.push(event.step);
         if (event.code) details.push(event.code);
-        if (Number.isFinite(event.seconds)) details.push(event.seconds.toFixed(1) + tr(' с речи', ' s recorded'));
-        if (Number.isFinite(event.ms)) details.push(tr('последний фрагмент за ', 'last segment in ') + ms(event.ms));
+        if (Number.isFinite(event.seconds)) details.push(event.seconds.toFixed(1) + tr(' с записи', ' s recorded'));
+        if (Number.isFinite(event.ms) && event.decodes !== 0) details.push(tr('последний фрагмент за ', 'last segment in ') + ms(event.ms));
         return [title, ...details].join(' · ');
       }
       const { engine, diagnostics } = snapshot;
@@ -679,7 +688,7 @@ window.__ModuleLoader__.load({
       };
 
       const applyPreview = (s, data) => {
-        if (!s || s.cancelled || runRef.current !== s) return;
+        if (!s || s.cancelled || s.stopping || runRef.current !== s) return;
         const text = typeof data.text === 'string' ? data.text : '';
         s.preview = text;
         setPreview(text);
@@ -701,18 +710,7 @@ window.__ModuleLoader__.load({
         }
         // The user edited the draft while dictating. Stop writing immediately and try to
         // remove only our provisional text, keeping anything the user typed afterwards.
-        if (current.draft.startsWith(s.lastApplied)) {
-          const suffix = current.draft.slice(s.lastApplied.length);
-          const restored = s.baseDraft + suffix;
-          actionsRef.current.setDraft(restored);
-          s.lastApplied = restored;
-          s.touchedDraft = false;
-          inputStateRef.current = Object.assign({}, current, { draft: restored });
-          s.liveInsert = false;
-          s.conflict = true;
-          setLiveInDraft(false);
-          return;
-        }
+        revertProvisional(s);
         s.conflict = true;
         setLiveInDraft(false);
       };
@@ -930,7 +928,8 @@ window.__ModuleLoader__.load({
             setLiveInDraft(false);
             setLevel(0);
             setElapsedMs(0);
-            setErrorText(tRef.current('empty'));
+            const reason = ['no_signal', 'too_quiet', 'unclear'].includes(result.reason) ? 'error.' + result.reason : 'empty';
+            setErrorText(tRef.current(reason));
             setPhaseBoth('error');
             return;
           }
@@ -951,6 +950,8 @@ window.__ModuleLoader__.load({
             const inserted = insert(actionsRef.current, current, text, s.span);
             if (inserted) { finishSuccess(s); return; }
           }
+          // A manual edit can arrive after the last preview, just before Stop.
+          revertProvisional(s);
           if (runRef.current === s) runRef.current = null;
           s.cancelled = true;
           lastOutcomeRef.current = 'pending';
@@ -983,6 +984,8 @@ window.__ModuleLoader__.load({
           s.stream = stream;
           let context;
           try {
+            const tracks = stream.getAudioTracks().filter(track => track.readyState === 'live');
+            if (!tracks.length) throw new UiError('mic_missing');
             try { context = new window.AudioContext({ sampleRate: 16000, latencyHint: 'interactive' }); }
             catch (sampleRateError) { context = new window.AudioContext({ latencyHint: 'interactive' }); }
             s.audioCtx = context;
@@ -1036,7 +1039,8 @@ window.__ModuleLoader__.load({
               s.queue.push(pcm.buffer);
               kickPump(s);
             };
-            for (const track of stream.getAudioTracks()) {
+            for (const track of tracks) {
+              if (track.readyState !== 'live') throw new UiError('mic_interrupted');
               track.addEventListener('ended', () => {
                 if (!s.cancelled && !s.failed && !s.stopping) failSession(s, new UiError('mic_interrupted'));
               }, { once: true });

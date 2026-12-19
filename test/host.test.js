@@ -80,7 +80,7 @@ test('settings persist, reject passwords, unsupported devices and invalid paths'
   assert.deepEqual(readSettings(root), expected);
 });
 
-async function setup(t) {
+async function setup(t, final = { text: 'private', audioSeconds: 1 }) {
   const root = await temp(t);
   catalog.set(stub.id, stub);
   await writeSettings(root, { model: stub.id, idle: 0 });
@@ -94,7 +94,7 @@ async function setup(t) {
   let calls = 0;
   const host = createHost(root, () => ({
     start: async () => ({ engine: { provider: 'cpu' } }), cancel: async () => {},
-    audio: async () => ({ text: 'private' }), finish: async () => ({ text: 'private', audioSeconds: 1 }),
+    audio: async () => ({ text: 'private' }), finish: async () => final,
     stop: async () => { calls++; },
   }));
   t.after(async () => { await host.close(); catalog.delete(stub.id); });
@@ -140,6 +140,16 @@ test('diagnostics are bounded, omit speech and clear when disabled', async t => 
   assert.equal(host.state().diagnostics.length, 80);
   await save(false);
   assert.deepEqual(host.state().diagnostics, []);
+});
+
+test('the log reports a rejected recording without including any transcription', async t => {
+  const { host, request } = await setup(t, {text:'', reason:'too_quiet', preview:'private', audioSeconds:2, decodes:0});
+  await request('update-settings', '', Buffer.from('{"debug":true}'));
+  const { id } = await request('start');
+  assert.equal((await request('stop', id)).reason, 'too_quiet');
+  const log = host.state().diagnostics;
+  assert.ok(log.some(event => event.event === 'too_quiet' && event.decodes === 0));
+  assert.doesNotMatch(JSON.stringify(log), /private/);
 });
 
 test('discard stale parts and retry a corrupt saved prefix from zero', async t => {

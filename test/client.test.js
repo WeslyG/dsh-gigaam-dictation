@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 const next=()=>new Promise(resolve=>setImmediate(resolve));
 let settings,render,processor,stored=[],i=0,part='Привет',final='Привет.';
-let settingsRequest, onLeave;
+let settingsRequest, onLeave, reason, tracks;
 const React={
   createElement:(type,props,...c)=>({type,props,c:c.flat()}),
   useLayoutEffect(effect){if (settingsRequest && !onLeave) onLeave = effect();},useEffect(){},useCallback:f=>f,
@@ -28,14 +28,16 @@ function find(node, predicate) {
     if (match) return match;
   }
 }
-const dummy={connect(){},disconnect(){},gain:{value:1},getTracks(){return []},getAudioTracks(){return []}};
+const dummy={connect(){},disconnect(){},gain:{value:1},getTracks(){return tracks},getAudioTracks(){return tracks}};
 const window={addEventListener(){},removeEventListener(){},__ModuleLoader__:{load({factory}){factory(requireClient).apply({effect(){},locale:{bind:()=>k=>k},slots:{inject(n,reg){reg()},register(n,Comp){if(n.name==='settings.section')settings=Comp;else render=Comp}}})}},
  AudioContext:class{sampleRate=16000;createGain(){return dummy}createMediaStreamSource(){return dummy}createScriptProcessor(){return processor={...dummy}}close(){}}};
 const navigator={mediaDevices:{async getUserMedia(){return dummy}}};
-async function fetch(path, init){if (settingsRequest) return settingsRequest(path, init);return {ok:true,text:async()=>JSON.stringify({ok:true,id:'x',ready:true,settings:{},engine:{provider:'cpu'},text:path.includes('/stop')?final:part})}}
+async function fetch(path, init){if (settingsRequest) return settingsRequest(path, init);return {ok:true,text:async()=>JSON.stringify({ok:true,id:'x',ready:true,settings:{},engine:{provider:'cpu'},text:path.includes('/stop')?final:part,reason:path.includes('/stop')?reason:undefined})}}
 vm.runInNewContext(readFileSync('./client.js','utf8'),{window,navigator,document:{},fetch,AbortController,setTimeout,clearTimeout,setInterval,clearInterval});
-async function run(base,change='',cancel=false) {
+async function run(base,change='',cancel=false,options={}) {
  settingsRequest=null; stored=[];
+ part=options.part??'Привет';final=options.final??'Привет.';reason=options.reason;
+ tracks=options.tracks??[{readyState:'live',stop(){},addEventListener(){}}];
  let state={draft:base,phase:'plain',occurrences:[]},actions=[];
  const inputActions={captureInsertion:()=>({start:state.draft.length,end:state.draft.length}),
   setDraft(x){actions.push(['set',x]);state={...state,draft:x}},
@@ -43,9 +45,13 @@ async function run(base,change='',cancel=false) {
  const ui=()=>{i=0;return render({sessionId:'s',useInput:f=>f(state),inputActions,t:key=>key,locked:false})};
  const click=async label=>{const b=find(ui(),x=>x.type===primitives.Button && x.props?.['aria-label']===label);b.props.onClick({detail:1});await next()};
  const feed=async()=>{processor.onaudioprocess({inputBuffer:{getChannelData:()=>new Float32Array(4096)}});await next();ui()};
- await click('start'); await feed();
- if(change){state={...state,draft:state.draft+change};ui();await feed()}
- await click(cancel?'cancel':'stop');return {draft:state.draft,actions,phase:stored[0]};
+ await click('start');
+ if(stored[0]==='recording'){
+   await feed();
+   if(change){state={...state,draft:state.draft+change};ui();if(!options.stopImmediately)await feed()}
+   await click(cancel?'cancel':'stop');
+ }
+ return {draft:state.draft,actions,phase:stored[0],error:stored[2]};
 }
 
 test('client declares a Harness settings section and input activity', () => {
@@ -178,6 +184,7 @@ test('the optional activity log renders readable events without exposing raw pay
   data.settings.debug = true;
   data.diagnostics = [
     {time:'2026-12-19T00:10:00Z', event:'finish', seconds:2, ms:150, text:'private'},
+    {time:'2026-12-19T00:10:05Z', event:'no_signal', seconds:1, ms:0, decodes:0},
     {time:'2026-12-19T00:10:10Z', event:'error', code:'engine_timeout'},
   ];
   const journal = find(ui(), el => el.props?.snapshot === data);
@@ -185,6 +192,8 @@ test('the optional activity log renders readable events without exposing raw pay
   assert.ok(find(list, el => el.type === 'ol'));
   assert.match(JSON.stringify(list), /Движок не ответил вовремя/);
   assert.match(JSON.stringify(list), /150 мс/);
+  assert.match(JSON.stringify(list), /Микрофон не передал звук/);
+  assert.doesNotMatch(JSON.stringify(list), /за 0 мс/);
   assert.doesNotMatch(JSON.stringify(list), /private/);
   data.settings.debug = false;
   assert.equal(find(ui(), el => el.props?.snapshot === data), undefined);
@@ -202,4 +211,32 @@ test('manual typing after a preview keeps the edit and requires explicit inserti
   assert.equal(result.phase,'ready');
   assert.equal(result.draft,'Текст правка');
   assert.equal(result.actions.some(([op]) => op === 'insert'),false);
+});
+
+test('rejected speech removes the current preview but keeps previous text and manual input', async () => {
+  for (const reason of ['no_signal', 'too_quiet', 'unclear']) {
+    const result = await run('Черновик', '!!', false, {part:"Of course, I'm not", final:'', reason, stopImmediately:true});
+    assert.equal(result.phase, 'error');
+    assert.equal(result.error, 'error.' + reason);
+    assert.equal(result.draft, 'Черновик!!');
+  }
+  const prior = "Of course, I'm not!!";
+  const retry = await run(prior, '', false, {part:'', final:'', reason:'no_signal'});
+  assert.equal(retry.draft, prior);
+  assert.deepEqual(retry.actions, []);
+});
+
+test('an empty or already ended microphone stream cannot start dictation', async () => {
+  for (const tracks of [[], [{ readyState:'ended', stop() {}, addEventListener() {} }]]) {
+    const result = await run('Текст', '', false, {tracks});
+    assert.equal(result.error, 'error.mic_missing');
+    assert.equal(result.draft, 'Текст');
+    assert.deepEqual(result.actions, []);
+  }
+});
+
+test('typing immediately before Stop never leaves a duplicate provisional phrase', async () => {
+  const result = await run('Текст ', 'правка', false, {stopImmediately:true});
+  assert.equal(result.phase, 'ready');
+  assert.equal(result.draft, 'Текст правка');
 });
