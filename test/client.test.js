@@ -4,11 +4,12 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 const next=()=>new Promise(resolve=>setImmediate(resolve));
 let settings,render,processor,stored=[],i=0,part='Привет',final='Привет.';
+let settingsRequest, onLeave;
 const React={
   createElement:(type,props,...c)=>({type,props,c:c.flat()}),
-  useLayoutEffect(){},useEffect(){},useCallback:f=>f,
+  useLayoutEffect(effect){if (settingsRequest && !onLeave) onLeave = effect();},useEffect(){},useCallback:f=>f,
   useRef(x){return stored[i++]??={current:x}},
-  useState(x){const n=i++;return [stored[n]??=x,x=>{stored[n]=x}]}
+  useState(x){const n=i++;return [stored[n]??=x,x=>{stored[n]=typeof x==='function'?x(stored[n]):x}]}
 };
 const primitives = Object.fromEntries([
   'SettingsForm','SettingsValueField','SettingsSecretField','Button','Input','Menu','Switch','Tag','Tooltip',
@@ -28,13 +29,13 @@ function find(node, predicate) {
   }
 }
 const dummy={connect(){},disconnect(){},gain:{value:1},getTracks(){return []},getAudioTracks(){return []}};
-const window={__ModuleLoader__:{load({factory}){factory(requireClient).apply({effect(){},locale:{bind:()=>k=>k},slots:{inject(n,reg){reg()},register(n,Comp){if(n.name==='settings.section')settings=Comp;else render=Comp}}})}},
+const window={addEventListener(){},removeEventListener(){},__ModuleLoader__:{load({factory}){factory(requireClient).apply({effect(){},locale:{bind:()=>k=>k},slots:{inject(n,reg){reg()},register(n,Comp){if(n.name==='settings.section')settings=Comp;else render=Comp}}})}},
  AudioContext:class{sampleRate=16000;createGain(){return dummy}createMediaStreamSource(){return dummy}createScriptProcessor(){return processor={...dummy}}close(){}}};
 const navigator={mediaDevices:{async getUserMedia(){return dummy}}};
-async function fetch(path){return {ok:true,text:async()=>JSON.stringify({ok:true,id:'x',ready:true,settings:{},engine:{provider:'cpu'},text:path.includes('/stop')?final:part})}}
+async function fetch(path, init){if (settingsRequest) return settingsRequest(path, init);return {ok:true,text:async()=>JSON.stringify({ok:true,id:'x',ready:true,settings:{},engine:{provider:'cpu'},text:path.includes('/stop')?final:part})}}
 vm.runInNewContext(readFileSync('./client.js','utf8'),{window,navigator,document:{},fetch,AbortController,setTimeout,clearTimeout,setInterval,clearInterval});
 async function run(base,change='',cancel=false) {
- stored=[];
+ settingsRequest=null; stored=[];
  let state={draft:base,phase:'plain',occurrences:[]},actions=[];
  const inputActions={captureInsertion:()=>({start:state.draft.length,end:state.draft.length}),
   setDraft(x){actions.push(['set',x]);state={...state,draft:x}},
@@ -64,46 +65,91 @@ function settingsFixture() {
     models: [{ id: 'test', name: 'GigaAM', precision: 'INT4', size: 100, bytes: 0 }],
   };
   stored = [data, config];
+  const requests = [];
+  onLeave = null;
+  settingsRequest = async (path, init) => {
+    const action = path.split('?')[0].split('/').pop();
+    if (action === 'update-settings') {
+      const patch = JSON.parse(init.body);
+      requests.push(patch);
+      if (data.delay) await data.delay;
+      if (data.fail) return {ok:false,text:async()=>JSON.stringify({error:{message:'Rejected'}})};
+      const {proxyPassword, ...fields} = patch;
+      data.settings = {...data.settings, ...fields};
+    } else if (action !== 'status') requests.push(action);
+    return {ok:true,text:async()=>JSON.stringify({ok:true,settings:data.settings,providers:data.providers,
+      models:data.models,task:data.task,runtimeReady:true})};
+  };
   const ui = () => { i = 0; return settings({ t: () => 'Диктовка' }); };
   const control = (name, match = () => true) => find(ui(), el => el.type === primitives[name] && match(el));
-  return { ui, control, data };
+  return { ui, control, data, requests, leave: () => onLeave() };
 }
 
-test('native form stages menu, switch and number changes and discards invalid drafts', () => {
-  const { ui, control, data } = settingsFixture();
-  const form = () => control('SettingsForm').props;
-  const download = () => control('Button', el => el.c.includes('Скачать')).props;
-  assert.equal(form().state.dirty, false);
-  assert.equal(download().disabled, false);
+test('menus and switches save immediately without a form, even alongside an invalid number', async () => {
+  const { ui, control, data, requests } = settingsFixture();
+  assert.equal(find(ui(), el => el.type === primitives.SettingsForm), undefined);
   assert.equal(find(ui(), el => ['button','input','select'].includes(el.type)), undefined);
   const choice = find(ui(), el => el.props?.label === 'Устройство');
   const menu = choice.type(choice.props);
   assert.equal(menu.type, primitives.Menu);
   assert.equal(menu.props.anchor.type, primitives.Button);
   menu.props.onSelect('cuda');
-  assert.equal(form().state.dirty, true);
-  assert.equal(download().disabled, true);
-  assert.equal(data.settings.provider, 'cpu');
+  await next();
+  assert.equal(data.settings.provider, 'cuda');
   const idle = () => control('Input', el => el.props.min === -1);
   idle().props.onChange({ target: { value: '3601' } });
-  assert.equal(form().state.invalid, true);
+  assert.equal(idle().props['aria-invalid'], true);
   control('Switch', el => el.props.label.includes('Прогревать')).props.onChange(true);
+  await next();
   assert.equal(idle(), undefined);
-  assert.equal(form().state.invalid, false);
-  form().onDiscard();
-  assert.equal(form().state.dirty, false);
-  assert.equal(idle().props.value, 60);
-  data.task = { state: 'running', id: 'task' };
+  assert.deepEqual(requests, [{ provider: 'cuda' }, { preload: true }]);
+  assert.equal(data.settings.idle, 60);
+  stored[0].task = { state: 'running', id: 'task' };
   assert.equal(control('Switch').props.disabled, true);
-  assert.equal(download().disabled, true);
+  assert.equal(control('Button', el => el.c.includes('Скачать')).props.disabled, true);
   assert.equal(control('Button', el => el.c.includes('Приостановить')).props.disabled, false);
 });
 
-test('native secret field clears the password on identity changes and discard', () => {
-  const { control } = settingsFixture();
+test('debounce text and flush just the last value on blur, action and unmount', async () => {
+  const { ui, control, requests, leave } = settingsFixture();
+  const type = value => control('Input').props.onChange({ target: { value } });
+  type('1'); type('12');
+  assert.deepEqual(requests, []);
+  ui().props.onBlur({target: {tagName:'INPUT'}});
+  await next();
+  assert.deepEqual(requests, [{ threads: 12 }]);
+  type('6');
+  await control('Button', el => el.c.includes('Скачать')).props.onClick();
+  assert.deepEqual(requests, [{ threads: 12 }, { threads: 6 }, 'download']);
+  type('4');
+  leave();
+  await next();
+  assert.deepEqual(requests.at(-1), { threads: 4 });
+});
+
+test('a delayed response cannot revert a newer edit and requests stay serialized', async () => {
+  const { control, requests, data } = settingsFixture();
+  let resolve;
+  const pending = new Promise(done => { resolve = done; });
+  data.delay = pending;
+  const toggle = () => control('Switch', el => el.props.label.includes('Прогревать'));
+  toggle().props.onChange(true);
+  await next();
+  toggle().props.onChange(false);
+  await next();
+  assert.equal(requests.length, 1);
+  assert.equal(toggle().props.checked, false);
+  resolve();
+  await next();
+  assert.deepEqual(requests, [{preload:true}, {preload:false}]);
+  assert.equal(data.settings.preload, false);
+});
+
+test('proxy secrets stay scoped to the account and errors block downloads until corrected', async () => {
+  const { ui, control, data, requests } = settingsFixture();
   const edit = (field, text) => control('SettingsValueField', el => el.props.id === 'gd-' + field).props.onEdit(text);
   const password = () => control('SettingsSecretField');
-  assert.equal(password(), undefined);
+  const download = () => control('Button', el => el.c.includes('Скачать'));
   edit('proxy', 'socks5h://proxy.local');
   edit('proxyUser', 'one');
   password().props.onEdit('fixture');
@@ -112,8 +158,36 @@ test('native secret field clears the password on identity changes and discard', 
   password().props.onEdit('fixture');
   edit('proxy', 'https://proxy.local');
   assert.equal(password().props.text, '');
-  control('SettingsForm').props.onDiscard();
-  assert.equal(password(), undefined);
+  data.fail = true;
+  await download().props.onClick();
+  assert.deepEqual(requests, [{proxy:'https://proxy.local',proxyUser:'two'}]);
+  assert.ok(find(ui(), el => el.props?.role === 'alert'));
+  assert.equal(download().props.disabled, true);
+  data.fail = false;
+  control('Button', el => el.c.includes('Повторить')).props.onClick();
+  await next();
+  assert.equal(download().props.disabled, false);
+  password().props.onEdit('fixture');
+  await new Promise(resolve => setTimeout(resolve, 510));
+  assert.deepEqual(requests.at(-1), {proxy:'https://proxy.local',proxyUser:'two',proxyPassword:'fixture'});
+  assert.equal(password().props.text, '');
+});
+
+test('the optional activity log renders readable events without exposing raw payloads', () => {
+  const { ui, data } = settingsFixture();
+  data.settings.debug = true;
+  data.diagnostics = [
+    {time:'2026-12-19T00:10:00Z', event:'finish', seconds:2, ms:150, text:'private'},
+    {time:'2026-12-19T00:10:10Z', event:'error', code:'engine_timeout'},
+  ];
+  const journal = find(ui(), el => el.props?.snapshot === data);
+  const list = journal.type(journal.props);
+  assert.ok(find(list, el => el.type === 'ol'));
+  assert.match(JSON.stringify(list), /Движок не ответил вовремя/);
+  assert.match(JSON.stringify(list), /150 мс/);
+  assert.doesNotMatch(JSON.stringify(list), /private/);
+  data.settings.debug = false;
+  assert.equal(find(ui(), el => el.props?.snapshot === data), undefined);
 });
 
 test('dictation handles word boundaries, trailing space and cancel', async () => {

@@ -3,7 +3,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react');
     const {
-      Button, Input, Menu, SettingsForm, SettingsSecretField, SettingsValueField, Switch, Tag, Tooltip,
+      Button, Input, Menu, SettingsSecretField, SettingsValueField, Switch, Tag, Tooltip,
       IconChevronDownOutlineRegular, IconCloseOutlineRegular, IconLoadingOutlineRegular,
       IconMicrophoneOutlineRegular, IconStopFillRegular,
     } = require('@deepseek-ai/dsh-client-ui-primitives/client');
@@ -234,9 +234,114 @@ window.__ModuleLoader__.load({
         h('h3', null, title), h('div', { className: 'gd-card' }, ...children));
     }
 
-    function row(label, control, hint, key) {
+    function row(label, control, hint, key, issue) {
       return h('div', { key, className: 'gd-row' },
-        h('div', { className: 'gd-copy' }, label, hint && h('p', { className: 'gd-hint' }, hint)), control);
+        h('div', { className: 'gd-copy' }, label, hint && h('p', { className: 'gd-hint' }, hint), issue), control);
+    }
+
+    // Settings may unmount just before another section opens or dictation starts.
+    // Both need to observe the last write, including any trailing text edit.
+    let settingsTail = Promise.resolve();
+    function createAutosave(onState, onResult) {
+      const edits = new Map();
+      function publish() {
+        const errors = {};
+        let saving = false;
+        for (const [key, entry] of edits) {
+          if (entry.error) errors[key] = entry.error;
+          else saving = true;
+        }
+        onState({ saving, errors });
+      }
+      function send(key, entry) {
+        clearTimeout(entry.timer);
+        entry.timer = null;
+        settingsTail = settingsTail.then(async () => {
+          if (edits.get(key) !== entry) return;
+          try {
+            const result = await apiRequest('/update-settings', {
+              method: 'POST', body: JSON.stringify(entry.patch), keepalive: true,
+            });
+            if (edits.get(key) === entry) {
+              edits.delete(key);
+              onResult(result, key);
+            }
+          } catch (error) {
+            entry.error = error;
+          }
+          publish();
+        });
+      }
+      function edit(key, patch, delayed = false) {
+        clearTimeout(edits.get(key)?.timer);
+        if (patch === null) edits.delete(key);
+        else {
+          const entry = { patch };
+          edits.set(key, entry);
+          if (delayed) entry.timer = setTimeout(() => send(key, entry), 450);
+          else send(key, entry);
+        }
+        publish();
+      }
+      function flush() {
+        for (const [key, entry] of edits) {
+          if (entry.timer != null) send(key, entry);
+        }
+        return settingsTail.then(() => edits.size === 0);
+      }
+      return { edit, flush, retry(key) { edit(key, edits.get(key).patch); } };
+    }
+
+    // Describe only technical metadata. Never render raw worker responses or speech.
+    function Journal({ snapshot, tr, refreshButton }) {
+      const names = {
+        start: tr('Диктовка началась', 'Dictation started'),
+        finish: tr('Диктовка завершена', 'Dictation finished'),
+        cancel: tr('Диктовка отменена', 'Dictation cancelled'),
+        ready: tr('Файлы модели проверены', 'Model files verified'),
+        paused: tr('Загрузка приостановлена', 'Download paused'),
+        warm: tr('Модель загружена в память', 'Model loaded'),
+        unload: tr('Память освобождена', 'Model unloaded'),
+        warm_error: tr('Не удалось загрузить модель', 'Could not load model'),
+        worker_output_error: tr('Не удалось прочитать ответ движка', 'Could not read engine response'),
+        cleanup_failed: tr('Не удалось очистить временные файлы', 'Temporary file cleanup failed'),
+      };
+      const problems = {
+        busy: tr('Дождитесь завершения текущей операции', 'Wait for the current operation to finish'),
+        not_installed: tr('Подготовьте модель и среду распознавания', 'Prepare the model and runtime'),
+        corrupt: tr('Проверьте и восстановите модель', 'Verify and repair the model'),
+        engine_timeout: tr('Движок не ответил вовремя', 'Engine timed out'),
+        engine_load_failed: tr('Модель не загрузилась. Проверьте файлы или выберите CPU', 'Check model files or try CPU'),
+        provider_missing: tr('Ускоритель недоступен. Выберите CPU', 'Accelerator unavailable. Try CPU'),
+        session_expired: tr('Запись уже завершена', 'Recording already ended'),
+        bad_request: tr('Проверьте введённые параметры', 'Check your settings'),
+      };
+      const ms = value => Math.round(value) + tr(' мс', ' ms');
+      function describe(event) {
+        const title = names[event.event] || problems[event.code] ||
+          (event.step ? tr('Ошибка подготовки файлов', 'File preparation failed') : tr('Ошибка диктовки', 'Dictation error'));
+        const details = [];
+        if (event.provider) details.push(event.provider.toUpperCase());
+        if (event.step) details.push(event.step);
+        if (event.code) details.push(event.code);
+        if (Number.isFinite(event.seconds)) details.push(event.seconds.toFixed(1) + tr(' с речи', ' s recorded'));
+        if (Number.isFinite(event.ms)) details.push(tr('последний фрагмент за ', 'last segment in ') + ms(event.ms));
+        return [title, ...details].join(' · ');
+      }
+      const { engine, diagnostics } = snapshot;
+      return h('div', { className: 'gd-events' },
+        h('div', { className: 'gd-actions' },
+          engine && h(Tag, { tone: 'neutral' }, formatBadge(engine)), refreshButton),
+        engine && h('p', { className: 'gd-hint' },
+          tr('Загрузка модели ', 'Model load ') + ms(engine.loadMs) + tr(', прогрев ', ', warm-up ') + ms(engine.warmupMs)),
+        diagnostics.length ? h('ol', { 'aria-label': tr('Последние события', 'Recent events') },
+          [...diagnostics].reverse().map((event, i) => h('li', { key: event.time + '-' + i },
+            h('time', { dateTime: event.time }, new Date(event.time).toLocaleTimeString([], { hour12: false })),
+            h('span', null, describe(event))))) :
+          h('p', { className: 'gd-hint' }, tr('Событий пока нет. Попробуйте продиктовать фразу и вернитесь сюда.',
+            'No events yet. Dictate a phrase and return here.')),
+        h('p', { className: 'gd-hint' }, tr('Последние 80 событий хранятся в оперативной памяти. Выключите журнал или перезапустите плагин, чтобы очистить его.',
+          'The last 80 events stay in memory. Turn the log off or restart the plugin to clear it.')));
     }
 
     function Settings({ t }) {
@@ -248,13 +353,29 @@ window.__ModuleLoader__.load({
       const [inputs, setInputs] = useState([]);
       const [busy, setBusy] = useState('');
       const [error, setError] = useState('');
-      const [notice, setNotice] = useState('');
+      const [writes, setWrites] = useState({ saving: false, errors: {} });
       const [confirm, setConfirm] = useState(null);
+      const saver = useRef(null);
+      if (!saver.current) {
+        saver.current = createAutosave(setWrites, (result, key) => {
+          setSnapshot(result);
+          if (key === 'proxy' && document.activeElement?.id !== 'gd-proxy-password') setPassword('');
+        });
+      }
+      const autosave = saver.current;
       const refresh = useCallback(async () => {
+        const barrier = settingsTail;
+        await barrier;
         const data = await apiRequest('/status');
+        if (barrier !== settingsTail) return;
         setSnapshot(data);
         setDraft(old => old || data.settings);
       }, []);
+      useLayoutEffect(() => {
+        const flush = () => { void autosave.flush(); };
+        window.addEventListener('pagehide', flush);
+        return () => { window.removeEventListener('pagehide', flush); flush(); };
+      }, [autosave]);
       useEffect(() => {
         refresh().catch(e => setError(humanError(e, t)));
         navigator.mediaDevices?.enumerateDevices?.().then(devices => {
@@ -270,43 +391,59 @@ window.__ModuleLoader__.load({
       if (!snapshot || !draft) return h('p', { role: 'status' }, error || tr('Загрузка…', 'Loading…'));
       const task = snapshot.task;
       const locked = !!busy || running;
-      const sameProxy = draft.proxy === snapshot.settings.proxy && draft.proxyUser === snapshot.settings.proxyUser;
-      const hasPassword = sameProxy && !!snapshot.proxyPasswordSet;
-      const changed = !!password || JSON.stringify(snapshot.settings) !== JSON.stringify(draft);
+      const valid = (n, min, max) => Number.isInteger(n) && min <= n && n <= max;
+      const invalid = !valid(draft.threads, 1, 32) || !valid(draft.idle, -1, 3600);
+      const inError = Object.keys(writes.errors).length > 0;
+      const blocked = locked || invalid || inError;
+      const hasPassword = !writes.errors.proxy && draft.proxyUser === snapshot.settings.proxyUser && !!snapshot.proxyPasswordSet;
       async function command(action, id = '') {
-        setBusy(action); setError(''); setNotice(''); setConfirm(null);
+        setBusy(action); setError(''); setConfirm(null);
         try {
-          const result = await apiRequest('/' + action + '?id=' + encodeURIComponent(id), {
-            method: 'POST', ...(action === 'settings' ? { body: JSON.stringify({ ...draft, proxyPassword: password || undefined }) } : {}),
-          });
-          if (action === 'settings') { setPassword(''); setSnapshot(result); setDraft(result.settings); setNotice(tr('Настройки сохранены', 'Settings saved')); }
+          if (action !== 'pause' && !await autosave.flush()) return;
+          await apiRequest('/' + action + '?id=' + encodeURIComponent(id), { method: 'POST' });
           await refresh();
         } catch (e) { setError(humanError(e, t)); }
         finally { setBusy(''); }
       }
-      const valid = (n, min, max) => Number.isInteger(n) && min <= n && n <= max;
       const set = (key, value) => {
-        const patch = { [key]: value };
-        if (key === 'proxy' || key === 'proxyUser') setPassword('');
-        if (key === 'proxy' && !value) patch.proxyUser = '';
-        if (key === 'preload' && value && !valid(draft.idle, -1, 3600)) patch.idle = snapshot.settings.idle;
-        setDraft({ ...draft, ...patch });
-        setNotice(''); setError(''); setConfirm(null);
+        const next = { ...draft, [key]: value };
+        setError(''); setConfirm(null);
+        if (key === 'proxy' || key === 'proxyUser') {
+          setPassword('');
+          if (!next.proxy) next.proxyUser = '';
+          autosave.edit('proxy', { proxy: next.proxy, proxyUser: next.proxyUser }, true);
+        } else if (key === 'threads' || key === 'idle') {
+          const ok = key === 'threads' ? valid(value, 1, 32) : valid(value, -1, 3600);
+          autosave.edit(key, ok ? { [key]: value } : null, true);
+        } else {
+          if (key === 'preload' && value && !valid(draft.idle, -1, 3600)) next.idle = snapshot.settings.idle;
+          autosave.edit(key, { [key]: value });
+        }
+        setDraft(next);
       };
-      function discard() {
-        setDraft(snapshot.settings); setPassword(''); setError(''); setNotice(''); setConfirm(null);
+      function changePassword(value) {
+        setPassword(value); setError(''); setConfirm(null);
+        // Bind a password to its exact proxy even if another client edits settings.
+        autosave.edit('proxy', { proxy: draft.proxy, proxyUser: draft.proxyUser, proxyPassword: value }, true);
       }
-      const select = (key, label, options, hint) => row(label, h(Choice, {
+      function saveIssue(key) {
+        const issue = writes.errors[key];
+        return issue && h('div', { className: 'gd-actions gd-save-error', role: 'alert' },
+          tr('Не сохранено. ', 'Not saved. ') + humanError(issue, t),
+          h(Button, { size: 'sm', variant: 'outline', disabled: locked, onClick: () => autosave.retry(key) },
+            tr('Повторить', 'Retry')));
+      }
+      const field = (key, label, control, hint) => row(label, control, hint, undefined, saveIssue(key));
+      const select = (key, label, options, hint) => field(key, label, h(Choice, {
         label, options, value: draft[key], disabled: locked, onChange: value => set(key, value),
         missing: tr('Недоступен', 'Unavailable'),
       }), hint);
-      const toggle = (key, label, hint) => row(label, h(Switch, {
+      const toggle = (key, label, hint) => field(key, label, h(Switch, {
         label, checked: draft[key], disabled: locked, onChange: value => set(key, value),
       }), hint);
-      const invalid = !valid(draft.threads, 1, 32) || !valid(draft.idle, -1, 3600);
       const number = (key, label, min, max, hint) => {
         const bad = !valid(draft[key], min, max);
-        return row(label, h(Input, {
+        return field(key, label, h(Input, {
           type: 'number', min, max, step: 1, disabled: locked, value: draft[key], className: 'gd-number',
           'aria-label': label, 'aria-invalid': bad, 'aria-describedby': 'gd-' + key,
           onChange: e => set(key, e.target.value === '' ? '' : Number(e.target.value)),
@@ -324,20 +461,11 @@ window.__ModuleLoader__.load({
       const remove = (action, id, label) => confirm === action + id ?
         actions(btn(tr('Подтвердить удаление', 'Confirm removal'), () => command(action, id)),
           btn(tr('Оставить', 'Keep'), () => setConfirm(null), locked, 'ghost')) :
-        btn(label, () => setConfirm(action + id), locked || changed, 'ghost');
+        btn(label, () => setConfirm(action + id), blocked, 'ghost');
       const title = m => m.name + ' · ' + m.precision;
       const mb = value => (value / 1048576).toFixed(1) + tr(' МиБ', ' MiB');
       const provider = { cpu: 'CPU', cuda: 'NVIDIA CUDA 13', directml: 'DirectML · Windows', coreml: 'Core ML · macOS' };
-      const current = snapshot.models.find(m => m.id === snapshot.settings.model);
-      const formLabels = {
-        unavailable: tr('Настройки недоступны.', 'Settings unavailable.'),
-        readOnly: tr('Настройки доступны только для чтения.', 'Settings are read-only.'),
-        saveFailed: error, save: tr('Сохранить', 'Save'), saving: tr('Сохранение…', 'Saving…'),
-      };
-      const formState = {
-        available: true, writable: true, dirty: changed, invalid: invalid || locked,
-        saving: busy === 'settings', failed: !!error && changed,
-      };
+      const current = snapshot.models.find(m => m.id === draft.model);
       const recognition = group(tr('Распознавание', 'Recognition'),
         select('model', tr('Модель', 'Model'), snapshot.models.map(m => [m.id, title(m)]),
           tr('INT4 занимает меньше памяти.', 'INT4 uses less memory.')),
@@ -364,22 +492,23 @@ window.__ModuleLoader__.load({
         draft.proxy && draft.proxyUser && h(SettingsSecretField, {
           id: 'gd-proxy-password', label: tr('Пароль прокси', 'Proxy password'), configured: hasPassword,
           stateLabel: hasPassword ? tr('Задан', 'Set') : tr('Не задан', 'Not set'),
-          text: password, disabled: locked, onEdit: value => { setPassword(value); setNotice(''); setError(''); },
+          text: password, disabled: locked, onEdit: changePassword,
           hint: tr('Пароль действует до перезапуска плагина. Чтобы отключить авторизацию, очистите логин.',
             'The password lasts until plugin restart. Clear the username to disable authentication.'),
+        }), saveIssue('proxy'));
+      const diagnostics = group(tr('Поиск неполадок', 'Troubleshooting'),
+        toggle('debug', tr('Показывать журнал работы', 'Show activity log'),
+          tr('Если диктовка тормозит или не запускается, включите журнал и повторите действие. Здесь появятся время загрузки и ошибки. Звук и текст в журнал не попадают.',
+            'If dictation is slow or fails, enable the log and try again. It shows load times and errors. Audio and transcripts are excluded.')),
+        snapshot.settings.debug && draft.debug && h(Journal, { snapshot, tr,
+          refreshButton: btn(tr('Обновить', 'Refresh'), () => refresh().catch(() => setError(t('error.bridge')))),
         }));
-      const diagnostics = group(tr('Диагностика', 'Diagnostics'),
-        toggle('debug', tr('Диагностика в памяти', 'In-memory diagnostics'),
-          tr('При отключении история очищается. Лимит — 80 событий.', 'Keeps up to 80 events. Turn off to clear.')),
-        snapshot.settings.debug && draft.debug && h('div', { className: 'gd-events' },
-          btn(tr('Обновить', 'Refresh'), () => refresh().catch(() => setError(t('error.bridge')))),
-          h('pre', null, JSON.stringify({ engine: snapshot.engine, events: snapshot.diagnostics }, null, 2))));
       const models = group(tr('Модели на компьютере', 'Local models'),
         ...snapshot.models.map(m => row(
           actions(title(m), m.complete && h(Tag, { tone: 'success' }, tr('Скачано', 'Downloaded'))),
           actions(
             btn(m.complete ? tr('Исправить', 'Repair') : m.bytes ? tr('Докачать', 'Resume') : tr('Скачать', 'Download'),
-              () => command('download', m.id), locked || changed),
+              () => command('download', m.id), blocked),
             m.complete && btn(tr('Проверить', 'Verify'), () => command('verify', m.id)),
             m.present && remove('remove', m.id, tr('Удалить', 'Delete'))),
           mb(m.bytes) + ' / ' + mb(m.size), m.id)));
@@ -389,21 +518,34 @@ window.__ModuleLoader__.load({
             snapshot.runtimeReady ? tr('Установлена', 'Installed') : tr('Не установлена', 'Not installed'))),
         actions(
           !snapshot.runtimeReady && btn(tr('Подготовить модель и среду', 'Prepare model and runtime'),
-            () => command('download', current.id), locked || changed),
+            () => command('download', current.id), blocked),
           snapshot.engineLoaded && btn(tr('Освободить память', 'Unload'), () => command('unload')),
           snapshot.runtimeReady && remove('clear-runtime', '', tr('Удалить библиотеки', 'Remove libraries')))));
-      return h('div', { className: 'gd-settings' },
+      return h('div', {
+        className: 'gd-settings',
+        onBlur: e => {
+          if (e.target.tagName !== 'INPUT') return;
+          const secret = e.target.id === 'gd-proxy-password';
+          void autosave.flush().then(saved => {
+            if (saved && secret && document.activeElement?.id !== 'gd-proxy-password') setPassword('');
+          });
+        },
+        onKeyDown: e => {
+          if (e.target.tagName === 'INPUT' && e.key === 'Enter' && !e.nativeEvent.isComposing) {
+            e.preventDefault(); e.target.blur();
+          }
+        },
+      },
         h('style', null, SETTINGS_CSS),
         h('header', null, h('h2', null, t('label') + ' GigaAM'),
-          h('p', { className: 'gd-hint' }, tr('Речь обрабатывается на компьютере с сервером Harness. Плагин не сохраняет записи и расшифровки.',
-            'Speech is processed on the computer running the Harness server. The plugin stores no recordings or transcripts.'))),
-        h(SettingsForm, {
-          labels: formLabels, state: formState, onSave: () => command('settings'), onDiscard: discard,
-        }, h('div', { className: 'gd-groups' }, recognition, resources, downloads, diagnostics),
-        changed && h('div', { className: 'gd-dirty' },
-          h('span', { role: 'status' }, tr('Сохраните изменения перед загрузкой.', 'Save changes before downloading.')),
-          btn(tr('Сбросить изменения', 'Revert changes'), discard, locked, 'ghost'))),
-        !changed && (error || notice) && h('div', { role: error ? 'alert' : 'status' }, error || notice),
+          h('p', { className: 'gd-hint' }, tr('GigaAM распознаёт русскую и английскую речь без переключения языка. Звук обрабатывается на компьютере с сервером Harness.',
+            'GigaAM recognizes Russian and English without switching languages. Audio is processed on the computer running the Harness server.'))),
+        h('div', { className: 'gd-save-state', role: 'status' },
+          inError || invalid ? tr('Проверьте отмеченные поля.', 'Check the highlighted fields.') :
+            writes.saving ? tr('Сохраняю изменения…', 'Saving changes…') :
+              tr('Изменения сохраняются автоматически.', 'Changes are saved automatically.')),
+        recognition, resources, downloads, diagnostics,
+        error && h('div', { role: 'alert' }, error),
         models,
         task.state !== 'idle' && h('div', { className: 'gd-actions', role: task.state === 'error' ? 'alert' : 'status' },
           running ? tr('Подготовка · ', 'Preparing · ') + task.step :
@@ -414,20 +556,21 @@ window.__ModuleLoader__.load({
 
     // Harness owns all control styling. Only the section layout is local.
     const SETTINGS_CSS = `
-.gd-settings,.gd-settings .gd-groups,.gd-settings .gd-group { display:flex; flex-direction:column; min-width:0; gap:28px; }
+.gd-settings,.gd-settings .gd-group { display:flex; flex-direction:column; min-width:0; gap:28px; }
 .gd-settings { width:100%; padding:8px 0; font-size:13px; line-height:1.5; color:var(--dsw-alias-label-primary); }
 .gd-settings h2,.gd-settings h3 { margin:0; font-weight:500; }
 .gd-settings h2 { font-size:18px; line-height:28px; }
 .gd-settings h3 { font-size:13px; line-height:22px; }
 .gd-settings .gd-group { gap:10px; container-type:inline-size; }
 .gd-settings .gd-card { min-width:0; padding:0 16px; border:.5px solid var(--dsw-alias-settings-card-stroke); border-radius:var(--dsw-radius-xl); background:var(--dsw-alias-settings-card-fill); }
-.gd-settings .gd-row,.gd-settings .gd-actions,.gd-settings .gd-dirty { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-width:0; }
-.gd-settings .gd-row,.gd-settings .gd-dirty { justify-content:space-between; }
+.gd-settings .gd-row,.gd-settings .gd-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-width:0; }
+.gd-settings .gd-row { justify-content:space-between; }
 .gd-settings .gd-row { padding:12px 0; min-height:28px; }
 .gd-settings .gd-row:not(:last-child) { border-bottom:.5px solid var(--dsw-alias-border-l2); }
 .gd-settings .gd-copy { flex:1 1 174px; min-width:0; overflow-wrap:anywhere; }
-.gd-settings .gd-hint,.gd-settings .gd-dirty { color:var(--dsw-alias-label-secondary); font-size:12px; margin:4px 0 0; }
-.gd-settings .gd-dirty { margin-top:16px; }
+.gd-settings .gd-hint { color:var(--dsw-alias-label-secondary); font-size:12px; margin:4px 0 0; }
+.gd-settings .gd-save-state { color:var(--dsw-alias-label-secondary); font-size:12px; margin-top:-20px; }
+.gd-settings .gd-save-error { padding:8px 0; }
 .gd-settings .gd-choice { max-width:min(216px,55cqi); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .gd-settings .gd-number { width:88px; }
 @container (max-width:380px) {
@@ -436,7 +579,9 @@ window.__ModuleLoader__.load({
 }
 .gd-settings [role=alert],.gd-settings .gd-invalid { color:var(--dsw-alias-label-error); }
 .gd-settings .gd-events { padding:12px 0; }
-.gd-settings pre { font-size:12px; overflow:auto; max-height:280px; }
+.gd-settings .gd-events ol { margin:10px 0; padding:0; max-height:220px; overflow:auto; font-size:12px; }
+.gd-settings .gd-events li { display:flex; gap:10px; padding:4px 0; overflow-wrap:anywhere; }
+.gd-settings .gd-events time { flex:none; color:var(--dsw-alias-label-secondary); font-variant-numeric:tabular-nums; }
 `;
 
     function Dictation(props) {
@@ -699,6 +844,8 @@ window.__ModuleLoader__.load({
 
         try {
           const signal = s.abort.signal;
+          await settingsTail;
+          signal.throwIfAborted();
           const init = await apiRequest("/prepare", { method: "POST", signal });
           if (!init.ready) {
             s.preparing = init.task.id;

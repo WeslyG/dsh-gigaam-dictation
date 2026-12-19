@@ -142,13 +142,19 @@ export function createHost(root = dataRoot, makeEngine = (...args) => new Gigaam
       return {};
     }
     if (pending) fail('Идёт подготовка модели.', 'busy', 409);
-    if (['settings', 'prepare', 'download', 'verify', 'remove', 'clear-runtime', 'unload'].includes(action)) {
+    if (['settings', 'update-settings', 'prepare', 'download', 'verify', 'remove', 'clear-runtime', 'unload'].includes(action)) {
       if (session) fail('Сначала завершите диктовку.', 'busy', 409);
-      if (action === 'settings') {
+      if (action === 'settings' || action === 'update-settings') {
         let next, secret;
         try {
           const input = JSON.parse(body.toString());
-          next = normalize(input);
+          // Merge partial edits inside the serial command queue, never from a stale client snapshot.
+          if (!input || typeof input !== 'object' || Array.isArray(input)) throw Error('Проверьте параметры диктовки.');
+          const partial = action === 'update-settings';
+          if (partial && input.proxyPassword !== undefined && (!input.proxy || !input.proxyUser)) {
+            throw Error('Для пароля укажите адрес и логин прокси.');
+          }
+          next = normalize(partial ? { ...config, ...input } : input);
           secret = nextPassword(config, next, password, input.proxyPassword);
         }
         catch (e) { fail(e instanceof SyntaxError ? 'Некорректный JSON.' : e.message); }

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "GigaAM Dictation",
-    "description": "Local Russian and English dictation. Manage models, device, microphone and diagnostics in Settings."
+    "description": "GigaAM recognizes Russian and English without switching languages. Dictation runs locally and works offline after setup."
   }
 }

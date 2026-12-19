@@ -100,6 +100,13 @@ test('session credentials stay out of files, responses and diagnostics, and expi
   const save = () => post({ ...config, proxyPassword: secret });
   assert.equal((await save()).proxyPasswordSet, true);
   assert.equal((await post({ ...config, threads: 1 })).proxyPasswordSet, true);
+  const update = patch => post(patch, 'update-settings');
+  assert.equal((await update({threads: 3})).settings.proxyUser, user);
+  assert.equal((await update({preview: 'eco'})).settings.threads, 3);
+  assert.equal((await update({idle: -3})).ok, false);
+  assert.equal((await update({proxyPassword: secret})).ok, false);
+  assert.equal(host.state().settings.preview, 'eco');
+  assert.equal(host.state().proxyPasswordSet, true);
   const bad = await post({ ...config, proxy: 'http://me:' + encodeURIComponent(secret) + '@example.org' });
   assert.equal(bad.ok, false);
   assert.equal(host.state().proxyPasswordSet, true);

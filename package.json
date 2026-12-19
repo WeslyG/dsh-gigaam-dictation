@@ -1,7 +1,7 @@
 {
   "name": "dsh-gigaam-dictation",
   "version": "2.0.0",
-  "description": "Локальная диктовка GigaAM для DeepSeek Harness на Windows и macOS",
+  "description": "Локальная диктовка для DeepSeek Harness на Windows и macOS. GigaAM распознаёт русскую и английскую речь без переключения языка.",
   "type": "module",
   "license": "MIT",
   "author": "WeslyG",
