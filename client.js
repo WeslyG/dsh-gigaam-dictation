@@ -3,9 +3,9 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react');
     const {
-      Button, Input, Menu, SettingsSecretField, SettingsValueField, Switch, Tag, Tooltip,
+      Button, Input, Menu, Modal, SettingsSecretField, SettingsValueField, Switch, Tag, Tooltip,
       IconChevronDownOutlineRegular, IconCloseOutlineRegular, IconLoadingOutlineRegular,
-      IconMicrophoneOutlineRegular, IconStopFillRegular,
+      IconMicrophoneOutlineRegular, IconSettingsOutlineRegular, IconStopFillRegular,
     } = require('@deepseek-ai/dsh-client-ui-primitives/client');
     const h = React.createElement;
     const { useCallback, useEffect, useLayoutEffect, useRef, useState } = React;
@@ -16,6 +16,7 @@ window.__ModuleLoader__.load({
 
     const RU = {
       label: 'Диктовка',
+      settings: 'Настройки',
       triggerTitle: 'Диктовка — GigaAM, локально',
       start: 'Начать диктовку',
       group: 'Голосовой ввод GigaAM',
@@ -48,6 +49,7 @@ window.__ModuleLoader__.load({
 
     const EN = {
       label: 'Dictation',
+      settings: 'Settings',
       triggerTitle: 'Dictation — GigaAM, local',
       start: 'Start dictation',
       group: 'GigaAM voice input',
@@ -353,7 +355,27 @@ window.__ModuleLoader__.load({
           'The last 80 events stay in memory. Turn the log off or restart the plugin to clear it.')));
     }
 
-    function Settings({ t }) {
+    function PluginSettingsAction({ subject, t }) {
+      const [open, setOpen] = useState(false);
+      if (subject.kind !== 'bundle' || subject.pkg.name !== 'dsh-gigaam-dictation' || !subject.pkg.enabled) return null;
+      return h(React.Fragment, null,
+        h(Button, {
+          variant: 'outline', size: 'sm', type: 'button', 'aria-haspopup': 'dialog',
+          icon: h(IconSettingsOutlineRegular, { size: 13 }), onClick: () => setOpen(true),
+        }, t('settings')),
+        open && h(Modal, {
+          open, onClose: () => setOpen(false), closeLabel: t('close'), title: t('label') + ' GigaAM',
+          className: 'gd-settings-dialog', contentClassName: 'gd-settings-content',
+        },
+          h('style', null, `
+.gd-settings-dialog[role=dialog] { width:min(640px,100%); max-height:100%; }
+.gd-settings-dialog .gd-settings-content { min-height:0; }
+.gd-settings-content > :has(> .gd-settings) { overflow-y:auto; overscroll-behavior:contain; }
+`),
+          h(Settings, { t, showTitle: false })));
+    }
+
+    function Settings({ t, showTitle = true }) {
       const ru = t('label') === RU.label;
       const tr = (a, b) => ru ? a : b;
       const [snapshot, setSnapshot] = useState(null);
@@ -546,7 +568,7 @@ window.__ModuleLoader__.load({
         },
       },
         h('style', null, SETTINGS_CSS),
-        h('header', null, h('h2', null, t('label') + ' GigaAM'),
+        h('header', null, showTitle && h('h2', null, t('label') + ' GigaAM'),
           h('p', { className: 'gd-hint' }, tr('GigaAM распознаёт русскую и английскую речь без переключения языка. Звук обрабатывается на компьютере с сервером Harness.',
             'GigaAM recognizes Russian and English without switching languages. Audio is processed on the computer running the Harness server.'))),
         h('div', { className: 'gd-save-state', role: 'status' },
@@ -1247,6 +1269,9 @@ window.__ModuleLoader__.load({
         ctx.slots.inject('settings.section', () => ctx.slots.register({
           name: 'settings.section', id: 'gigaam-dictation', label: () => localize('label') + ' GigaAM', order: 48, locale: NS,
         }, Settings));
+        ctx.slots.inject('plugins.detail.actions', () => ctx.slots.register({
+          name: 'plugins.detail.actions', id: 'gigaam-dictation.settings', locale: NS,
+        }, PluginSettingsAction));
         ctx.slots.inject('conversation.input.activity', () => ctx.slots.register({
           name: 'conversation.input.activity', locale: NS,
         }, Dictation));

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 const next=()=>new Promise(resolve=>setImmediate(resolve));
-let settings,render,processor,stored=[],i=0,part='Привет',final='Привет.';
+let settings,detailAction,render,processor,stored=[],i=0,part='Привет',final='Привет.';
 let settingsRequest, onLeave, reason, tracks;
 const React={
   createElement:(type,props,...c)=>({type,props,c:c.flat()}),
@@ -12,7 +12,7 @@ const React={
   useState(x){const n=i++;return [stored[n]??=x,x=>{stored[n]=typeof x==='function'?x(stored[n]):x}]}
 };
 const primitives = Object.fromEntries([
-  'SettingsForm','SettingsValueField','SettingsSecretField','Button','Input','Menu','Switch','Tag','Tooltip',
+  'SettingsForm','SettingsValueField','SettingsSecretField','Button','Input','Menu','Switch','Tag','Tooltip','Modal','IconSettingsOutlineRegular',
   'IconChevronDownOutlineRegular','IconCloseOutlineRegular','IconLoadingOutlineRegular','IconMicrophoneOutlineRegular','IconStopFillRegular',
 ].map(name=>[name, Symbol(name)]));
 const requireClient = name => {
@@ -29,7 +29,11 @@ function find(node, predicate) {
   }
 }
 const dummy={connect(){},disconnect(){},gain:{value:1},getTracks(){return tracks},getAudioTracks(){return tracks}};
-const window={addEventListener(){},removeEventListener(){},__ModuleLoader__:{load({factory}){factory(requireClient).apply({effect(){},locale:{bind:()=>k=>k},slots:{inject(n,reg){reg()},register(n,Comp){if(n.name==='settings.section')settings=Comp;else render=Comp}}})}},
+const window={addEventListener(){},removeEventListener(){},__ModuleLoader__:{load({factory}){factory(requireClient).apply({effect(){},locale:{bind:()=>k=>k},slots:{inject(n,reg){reg()},register(n,Comp){
+  if(n.name==='settings.section')settings=Comp;
+  if(n.name==='plugins.detail.actions')detailAction=Comp;
+  if(n.name==='conversation.input.activity')render=Comp;
+}}})}},
  AudioContext:class{sampleRate=16000;createGain(){return dummy}createMediaStreamSource(){return dummy}createScriptProcessor(){return processor={...dummy}}close(){}}};
 const navigator={mediaDevices:{async getUserMedia(){return dummy}}};
 async function fetch(path, init){if (settingsRequest) return settingsRequest(path, init);return {ok:true,text:async()=>JSON.stringify({ok:true,id:'x',ready:true,settings:{},engine:{provider:'cpu'},text:path.includes('/stop')?final:part,reason:path.includes('/stop')?reason:undefined})}}
@@ -59,6 +63,29 @@ test('client declares a Harness settings section and input activity', () => {
   assert.equal(typeof render,'function');
   const pkg = JSON.parse(readFileSync('./package.json','utf8'));
   assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-primitives'));
+});
+
+test('only the enabled GigaAM bundle offers a shortcut to the existing settings form', () => {
+  const { name } = JSON.parse(readFileSync('./package.json','utf8'));
+  const pkg = { name, enabled:true };
+  const button = node => find(node, el => el.type === primitives.Button);
+  const modal = node => find(node, el => el.type === primitives.Modal);
+  const show = (subject = {kind:'bundle',pkg}) => {
+    i=0;
+    return detailAction({ subject, t:key=>key });
+  };
+  stored=[];
+  for (const subject of [{kind:'row', pkg}, {kind:'item'}, {kind:'bundle',pkg:{...pkg,name:'other'}},
+    {kind:'bundle',pkg:{...pkg,enabled:false}}]) {
+    assert.equal(show(subject), null);
+  }
+  assert.equal(modal(show()), undefined);
+  button(show()).props.onClick();
+  const dialog = modal(show());
+  assert.equal(dialog.props.open, true);
+  assert.ok(find(dialog, el=>el.type===settings));
+  dialog.props.onClose();
+  assert.equal(modal(show()), undefined);
 });
 
 function settingsFixture() {
