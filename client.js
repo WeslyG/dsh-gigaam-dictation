@@ -28,7 +28,7 @@ window.__ModuleLoader__.load({
       'announce.cancelled': 'Диктовка отменена.',
       empty: 'Речь не распознана. Попробуйте ещё раз.',
       locked: 'Поле ввода сейчас заблокировано. Вставьте текст, когда оно освободится.',
-      'error.mic_permission': 'Нет доступа к микрофону. Разрешите его для DSH в Windows и повторите.',
+      'error.mic_permission': 'Нет доступа к микрофону. Разрешите доступ для Harness или браузера в настройках системы и повторите.',
       'error.mic_missing': 'Микрофон не найден. Подключите его и повторите.',
       'error.mic_busy': 'Микрофон занят другим приложением.',
       'error.mic_interrupted': 'Микрофон отключился во время диктовки.',
@@ -57,7 +57,7 @@ window.__ModuleLoader__.load({
       'announce.cancelled': 'Dictation cancelled.',
       empty: 'No speech was recognized. Try again.',
       locked: 'The composer is busy. Insert the text when it is editable again.',
-      'error.mic_permission': 'Microphone access was denied. Allow it for DSH in Windows and try again.',
+      'error.mic_permission': 'Microphone access was denied. Allow microphone access for Harness or your browser in system settings and try again.',
       'error.mic_missing': 'No microphone was found. Connect one and try again.',
       'error.mic_busy': 'The microphone is being used by another application.',
       'error.mic_interrupted': 'The microphone disconnected during dictation.',
@@ -232,6 +232,7 @@ window.__ModuleLoader__.load({
       const tr = (a, b) => ru ? a : b;
       const [snapshot, setSnapshot] = useState(null);
       const [draft, setDraft] = useState(null);
+      const [password, setPassword] = useState('');
       const [inputs, setInputs] = useState([]);
       const [busy, setBusy] = useState(false);
       const [error, setError] = useState('');
@@ -257,19 +258,26 @@ window.__ModuleLoader__.load({
       if (!snapshot || !draft) return h('p', { role: 'status' }, error || tr('Загрузка…', 'Loading…'));
       const task = snapshot.task;
       const locked = busy || running;
-      const changed = JSON.stringify(snapshot.settings) !== JSON.stringify(draft);
+      const sameProxy = draft.proxy === snapshot.settings.proxy && draft.proxyUser === snapshot.settings.proxyUser;
+      const hasPassword = sameProxy && snapshot.proxyPasswordSet;
+      const changed = !!password || JSON.stringify(snapshot.settings) !== JSON.stringify(draft);
       async function command(action, id = '') {
         setBusy(true); setError(''); setNotice(''); setConfirm(null);
         try {
           const result = await apiRequest('/' + action + '?id=' + encodeURIComponent(id), {
-            method: 'POST', ...(action === 'settings' ? { body: JSON.stringify(draft) } : {}),
+            method: 'POST', ...(action === 'settings' ? { body: JSON.stringify({ ...draft, proxyPassword: password || undefined }) } : {}),
           });
-          if (action === 'settings') { setDraft(result.settings); setNotice(tr('Настройки сохранены', 'Settings saved')); }
+          if (action === 'settings') { setPassword(''); setSnapshot(result); setDraft(result.settings); setNotice(tr('Настройки сохранены', 'Settings saved')); }
           await refresh();
         } catch (e) { setError(humanError(e, t)); }
         finally { setBusy(false); }
       }
       const set = (key, value) => { setDraft({ ...draft, [key]: value }); setNotice(''); setError(''); setConfirm(null); };
+      const editProxy = (key, value) => {
+        setPassword('');
+        setDraft({ ...draft, [key]: value, ...(key === 'proxy' && !value ? { proxyUser: '' } : {}) });
+        setNotice(''); setError(''); setConfirm(null);
+      };
       const row = (label, control) => h('label', { className: 'gd-row' }, h('span', null, label), control);
       const select = (key, label, values) => row(label, h('select', {
         value: draft[key], disabled: locked, onChange: e => set(key, e.target.value),
@@ -294,8 +302,8 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'gd-settings' },
         h('style', null, SETTINGS_CSS),
         h('h2', null, t('label') + ' GigaAM'),
-        h('p', null, tr('Речь обрабатывается на этом компьютере. Записи и расшифровки плагин не сохраняет.',
-          'Speech stays on this computer. The plugin stores no recordings or transcripts.')),
+        h('p', null, tr('Речь обрабатывается на компьютере с сервером Harness. Записи и расшифровки плагин не сохраняет.',
+          'Speech is processed on the computer running the Harness server. The plugin stores no recordings or transcripts.')),
         h('div', { className: 'gd-block' },
           select('model', tr('Модель', 'Model'), snapshot.models.map(m => [m.id, title(m)])),
           select('provider', tr('Устройство', 'Device'), snapshot.providers.map(p => [p, provider[p]])),
@@ -309,14 +317,28 @@ window.__ModuleLoader__.load({
           !draft.preload && number('idle', tr('Выгружать через, с (0 — сразу, −1 — никогда)', 'Unload after seconds (0 now, −1 never)'), -1, 3600),
           check('autoDownload', tr('Скачивать недостающее при запуске диктовки', 'Download missing files on first use')),
           row(tr('Прокси для загрузок', 'Download proxy'), h('input', {
-            type: 'url', value: draft.proxy, placeholder: 'http://127.0.0.1:8080', disabled: locked, onChange: e => set('proxy', e.target.value),
+            type: 'url', value: draft.proxy, autoComplete: 'off', placeholder: 'socks5h://127.0.0.1:1080',
+            disabled: locked, onChange: e => editProxy('proxy', e.target.value.trim()),
           })),
+          h('p', null, tr('HTTP, HTTPS, SOCKS5 или SOCKS5H. Вариант SOCKS5H выполняет DNS-запросы через прокси.',
+            'HTTP, HTTPS, SOCKS5 or SOCKS5H. SOCKS5H resolves names through the proxy.')),
+          draft.proxy && row(tr('Логин прокси', 'Proxy username'), h('input', {
+            type: 'text', autoComplete: 'off', disabled: locked, value: draft.proxyUser, spellCheck: false,
+            placeholder: tr('Необязательно', 'Optional'), onChange: e => editProxy('proxyUser', e.target.value),
+          })),
+          draft.proxy && draft.proxyUser && row(tr('Пароль прокси', 'Proxy password'), h('input', {
+            type: 'password', autoComplete: 'new-password', value: password, disabled: locked,
+            placeholder: hasPassword ? tr('Уже задан', 'Already set') : tr('Введите пароль', 'Enter password'),
+            onChange: e => { setPassword(e.target.value); setNotice(''); setError(''); },
+          })),
+          draft.proxy && draft.proxyUser && h('p', null, tr('Пароль действует до перезапуска плагина. Чтобы отключить авторизацию, очистите логин и сохраните настройки.',
+            'The password is kept until plugin restart. Clear the username and save to disable authentication.')),
           check('debug', tr('Диагностика в памяти', 'In-memory diagnostics'))),
         h('p', null, tr('При нехватке памяти выберите INT4. Для снижения нагрузки используйте «Экономно» или «Только итог». Список микрофонов доступен после выдачи разрешения.',
           'Try INT4 for lower memory use and Eco or On stop only for less CPU work. Devices appear after microphone permission.')),
         draft.provider === 'cuda' && h('p', null, tr('Для CUDA нужны совместимый драйвер NVIDIA и около 2 ГБ дополнительных библиотек.', 'CUDA requires a compatible NVIDIA driver and about 2 GB of extra libraries.')),
         h('div', { className: 'gd-actions' }, btn(tr('Сохранить', 'Save'), () => command('settings'), !changed || locked, true),
-          btn(tr('Сбросить изменения', 'Revert changes'), () => setDraft(snapshot.settings), !changed || locked),
+          btn(tr('Сбросить изменения', 'Revert changes'), () => { setPassword(''); setDraft(snapshot.settings); setError(''); }, !changed || locked),
           h('span', { role: 'status' }, changed ? tr('Сохраните изменения перед загрузкой.', 'Save changes before downloading.') : notice)),
         error && h('p', { role: 'alert' }, error),
         h('h3', null, tr('Модели на компьютере', 'Local models')),
@@ -353,11 +375,36 @@ window.__ModuleLoader__.load({
 .gd-settings .gd-row { justify-content:space-between; min-height:34px; padding:9px 0; }
 .gd-settings .gd-row+.gd-row { border-top:1px solid var(--dsw-alias-border-l1); }
 .gd-settings button,.gd-settings select,.gd-settings input { font:inherit; font-size:13px; color:inherit; background:var(--dsw-alias-bg-layer-2); padding:6px 10px; border:1px solid var(--dsw-alias-border-l1); border-radius:8px; max-width:100%; box-sizing:border-box; }
-.gd-settings input[type=url],.gd-settings select { width:230px; }
+.gd-settings input:is([type=url],[type=text],[type=password]),.gd-settings select { width:230px; }
 .gd-settings input[type=checkbox] { accent-color:var(--dsw-alias-brand-primary); width:17px; height:17px; }
-.gd-settings button:not(:disabled) { cursor:pointer; } .gd-settings button:disabled { opacity:.5; }
+.gd-settings button { min-height:32px; line-height:18px; font-weight:500; }
+.gd-settings button:not(:disabled) { cursor:pointer; }
 .gd-settings button:hover:not(:disabled) { border-color:var(--dsw-alias-brand-primary); }
-.gd-settings .gd-primary { color:white; background:var(--dsw-alias-brand-primary,#3964df); }
+.gd-settings button.gd-primary {
+  color:var(--dsw-alias-label-primary-foreground, #fff);
+  background:var(--dsw-alias-button-primary-fill, #284ec4);
+  border-color:transparent;
+}
+.gd-settings button.gd-primary:hover:not(:disabled) {
+  background:var(--dsw-alias-button-primary-hover, #203d99);
+  border-color:transparent;
+}
+.gd-settings button:disabled {
+  opacity:1;
+  color:var(--dsw-alias-label-secondary, #555b65);
+  background:var(--dsw-alias-button-primary-dimmed, #e9ecf2);
+  border-color:transparent;
+  cursor:not-allowed;
+}
+.gd-settings :is(button, input, select):focus-visible {
+  outline:2px solid var(--dsw-alias-state-business-primary, #4176e6);
+  outline-offset:2px;
+}
+.gd-settings .gd-row > :first-child { min-width:0; overflow-wrap:anywhere; }
+@media (max-width:540px) {
+  .gd-settings { padding-inline:12px; }
+  .gd-settings input:is([type=url],[type=text],[type=password]),.gd-settings select { width:100%; }
+}
 .gd-settings [role=alert] { color:var(--dsw-alias-state-error-primary); }
 .gd-settings details { margin-top:16px; } .gd-settings pre { font-size:12px; overflow:auto; max-height:280px; }
 `;

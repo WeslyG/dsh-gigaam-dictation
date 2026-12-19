@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { downloadProxy, nextPassword } from './lib/proxy.js';
 import { GigaamEngine, GigaamError } from './lib/engine.js';
 import { catalog, inventory, download, verify, removeModel } from './lib/models.js';
 import { dataRoot, providers, normalize, readSettings, writeSettings, runtime, install, clearRuntime, cleanStaging } from './lib/runtime.js';
@@ -33,6 +34,7 @@ function send(res, status, data) {
 export function createHost(root = dataRoot, makeEngine = (...args) => new GigaamEngine(...args)) {
   const models = path.join(root, 'models');
   let config = readSettings(root);
+  let password = '';
   let engine = null, session = null, timer, guard, pending, closed = false;
   let verified = null;
   let task = { state: 'idle' };
@@ -45,7 +47,7 @@ export function createHost(root = dataRoot, makeEngine = (...args) => new Gigaam
   const activeModel = () => catalog.get(config.model);
   const packages = () => runtime(root, config);
   const state = () => ({
-    settings: config, providers, runtimeReady: packages().ready, task,
+    settings: config, proxyPasswordSet: Boolean(password), providers, runtimeReady: packages().ready, task,
     engine: engine?.info ?? null, engineLoaded: !!engine?.info, active: !!session,
     models: [...catalog.values()].map(m => inventory(models, m)),
     diagnostics: config.debug ? debug : [],
@@ -113,9 +115,10 @@ export function createHost(root = dataRoot, makeEngine = (...args) => new Gigaam
       if (checkOnly) {
         if (!await verify(models, model, signal)) throw Error('Модель неполна или повреждена. Нажмите «Скачать / исправить».');
       } else {
-        await download(models, model, { signal, proxy: config.proxy, step: name => { job.step = name; } });
+        const proxy = downloadProxy(config, password);
+        await download(models, model, { signal, proxy, step: name => { job.step = name; } });
         job.step = 'Python · ONNX Runtime';
-        await install(root, config, signal);
+        await install(root, config, signal, proxy);
       }
       signal.throwIfAborted();
       verified = null;
@@ -142,13 +145,18 @@ export function createHost(root = dataRoot, makeEngine = (...args) => new Gigaam
     if (['settings', 'prepare', 'download', 'verify', 'remove', 'clear-runtime', 'unload'].includes(action)) {
       if (session) fail('Сначала завершите диктовку.', 'busy', 409);
       if (action === 'settings') {
-        let next;
-        try { next = normalize(JSON.parse(body.toString())); }
+        let next, secret;
+        try {
+          const input = JSON.parse(body.toString());
+          next = normalize(input);
+          secret = nextPassword(config, next, password, input.proxyPassword);
+        }
         catch (e) { fail(e instanceof SyntaxError ? 'Некорректный JSON.' : e.message); }
         verified = null;
-        if (JSON.stringify(config) !== JSON.stringify(next)) {
-          const old = config;
-          config = await writeSettings(root, next);
+        const old = config;
+        if (JSON.stringify(config) !== JSON.stringify(next)) config = await writeSettings(root, next);
+        password = secret;
+        if (old !== config) {
           if (!config.debug) debug.length = 0;
           if (['provider','threads','preview','model','preload'].some(k => config[k] !== old[k])) await unload();
           if (!engine) await warm();
@@ -223,6 +231,7 @@ export function createHost(root = dataRoot, makeEngine = (...args) => new Gigaam
   }
   return { handler, state, close: () => serial(async () => {
     closed = true;
+    password = '';
     pending?.controller.abort();
     await pending?.promise;
     await cancel();

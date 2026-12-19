@@ -4,6 +4,8 @@
 
 В каталог выбранной модели загружается её лицензия MIT. Устанавливаемые отдельно [ONNX Runtime](https://github.com/microsoft/onnxruntime), [NumPy](https://numpy.org/), [SentencePiece](https://github.com/google/sentencepiece) и компоненты NVIDIA распространяются на условиях их правообладателей. Файлы лицензий сохраняются в дистрибутивах библиотек.
 
+При установке библиотек через SOCKS5 и SOCKS5H плагин временно загружает [PySocks 1.7.1](https://pypi.org/project/PySocks/1.7.1/). После установки временные файлы удаляются.
+
 ## Уведомление из сборки Moonbox
 
 MIT License

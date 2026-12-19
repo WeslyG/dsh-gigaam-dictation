@@ -1,14 +1,14 @@
-<svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none">
+  <title>Диктовка GigaAM</title>
   <defs>
-    <linearGradient id="gigaam-dictation-mic" x1="12" y1="5" x2="25" y2="23" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#62C9F4"/>
-      <stop offset="1" stop-color="#3D64DF"/>
+    <linearGradient id="gigaam-blue" x1="7" y1="1" x2="54" y2="65" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1484FA"/>
+      <stop offset=".57" stop-color="#3352EB"/>
+      <stop offset="1" stop-color="#4324BB"/>
     </linearGradient>
   </defs>
-  <rect x="12.5" y="4.5" width="11" height="17" rx="5.5" fill="url(#gigaam-dictation-mic)"/>
-  <rect x="15.3" y="11.2" width="1.3" height="4" rx="0.65" fill="#FFFFFF"/>
-  <rect x="17.35" y="9" width="1.3" height="8.2" rx="0.65" fill="#FFFFFF"/>
-  <rect x="19.4" y="11.8" width="1.3" height="2.8" rx="0.65" fill="#FFFFFF"/>
-  <path d="M9 16.75c0 4.97 4.03 9 9 9s9-4.03 9-9" stroke="#3A63D9" stroke-width="2.25" stroke-linecap="round"/>
-  <path d="M18 25.75v4.25M13.75 30h8.5" stroke="#3A63D9" stroke-width="2.25" stroke-linecap="round"/>
+  <rect width="64" height="64" rx="17" fill="url(#gigaam-blue)"/>
+  <path d="M47.9 18.8A20.4 20.4 0 0 0 12 32a20 20 0 0 0 5.6 13.8L15 54l10.1-3.1A20.4 20.4 0 0 0 52.4 32H47"
+        stroke="#FFF" stroke-width="5.3" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M23 29v6m8.5-14v22M40 26v12" stroke="#83FBE0" stroke-width="5.1" stroke-linecap="round"/>
 </svg>

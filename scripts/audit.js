@@ -4,11 +4,11 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
 const pkg = JSON.parse(readFileSync('package.json'));
-const file = pkg.name + '-' + pkg.version + '.tgz';
+const file = process.argv[2] || pkg.name + '-' + pkg.version + '.tgz';
 const list = execFileSync('tar', ['-tzf', file], { encoding: 'utf8' }).trim().split(/\r?\n/);
-const allowed = /^package\/(?:(?:index|client)\.js|lib\/[\w-]+\.js|(?:models-catalog|locale)\/[\w-]+\.json|package\.json|runtime\/worker\.py|icon\.svg|cordis\.patch\.yml|LICENSE|(?:README|CHANGELOG|THIRD_PARTY_NOTICES)\.md)$/;
+const allowed = /^package\/(?:(?:index|client)\.js|lib\/[\w-]+\.js|(?:models-catalog|locale)\/[\w-]+\.json|package\.json|runtime\/worker\.py|icon\.svg|cordis\.patch\.yml|LICENSE|(?:README|agent|AGENTS|CHANGELOG|THIRD_PARTY_NOTICES)\.md)$/;
 for (const name of list) assert.ok(allowed.test(name), name);
-for (const name of ['index.js','client.js','runtime/worker.py','cordis.patch.yml','lib/runtime.js','models-catalog/gigaam-v4.json']) {
+for (const name of ['index.js','client.js','runtime/worker.py','cordis.patch.yml','lib/runtime.js','lib/proxy.js','icon.svg','agent.md','AGENTS.md','models-catalog/gigaam-v4.json']) {
   assert.ok(list.includes('package/' + name), name);
 }
 const bytes = readFileSync(file);
