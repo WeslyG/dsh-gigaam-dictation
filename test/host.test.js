@@ -141,3 +141,21 @@ test('diagnostics are bounded, omit speech and clear when disabled', async t => 
   await save(false);
   assert.deepEqual(host.state().diagnostics, []);
 });
+
+test('discard stale parts and retry a corrupt saved prefix from zero', async t => {
+  const root = await temp(t);
+  const dir = path.join(root, stub.id);
+  await mkdir(dir);
+  const part = path.join(dir, 'm.onnx.part');
+  await writeFile(part, 'bad');
+  const attempts = [];
+  await download(root, stub, { fetchFile: async (_, file, size, signal, proxy, resume) => {
+    attempts.push(resume);
+    await writeFile(file, resume ? Buffer.alloc(size) : content);
+  }});
+  assert.deepEqual(attempts, [true, false]);
+  await writeFile(part, 'orphan');
+  await download(root, stub, { fetchFile: assert.fail });
+  assert.equal(existsSync(part), false);
+  assert.ok(await verify(root, stub));
+});
