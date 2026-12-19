@@ -37,6 +37,7 @@ export function createHost(root = dataRoot, makeEngine = (...args) => new Gigaam
   let password = '';
   let engine = null, session = null, timer, guard, pending, closed = false;
   let verified = null;
+  const damaged = new Set();
   let task = { state: 'idle' };
   const debug = [];
   const log = (event, fields = {}) => {
@@ -49,7 +50,10 @@ export function createHost(root = dataRoot, makeEngine = (...args) => new Gigaam
   const state = () => ({
     settings: config, proxyPasswordSet: Boolean(password), providers, runtimeReady: packages().ready, task,
     engine: engine?.info ?? null, engineLoaded: !!engine?.info, active: !!session,
-    models: [...catalog.values()].map(m => inventory(models, m)),
+    models: [...catalog.values()].map(m => {
+      const files = inventory(models, m);
+      return { ...files, needsRepair: files.complete && damaged.has(m.id) };
+    }),
     diagnostics: config.debug ? debug : [],
   });
   // Order session mutations, including timeouts and shutdown. Never cancel another ID on error.
@@ -83,12 +87,23 @@ export function createHost(root = dataRoot, makeEngine = (...args) => new Gigaam
     }), 20000);
     guard.unref?.();
   }
+  // Only a completed integrity check can mark a full download as damaged.
+  // A partial download has its own Resume action. I/O failures and aborts
+  // leave the last known result alone.
+  async function checkModel(model, signal) {
+    if (verified === model.id) verified = null;
+    const intact = await verify(models, model, signal);
+    signal?.throwIfAborted();
+    if (intact || !inventory(models, model).complete) damaged.delete(model.id);
+    else damaged.add(model.id);
+    return intact;
+  }
   async function init() {
     if (!engine) {
       if (!packages().ready || !inventory(models, activeModel()).complete) {
         fail('Откройте настройки GigaAM и подготовьте модель.', 'not_installed', 409);
       }
-      if (verified !== config.model && !await verify(models, activeModel())) fail('Модель повреждена. Нажмите «Скачать / исправить» в настройках.', 'corrupt', 409);
+      if (verified !== config.model && !await checkModel(activeModel())) fail('Модель повреждена. Нажмите «Исправить» в настройках диктовки.', 'corrupt', 409);
       verified = null;
       engine = makeEngine(pluginDir, packages(), path.join(models, config.model), activeModel(), config, log);
     }
@@ -113,10 +128,11 @@ export function createHost(root = dataRoot, makeEngine = (...args) => new Gigaam
     const job = task;
     const promise = (async () => {
       if (checkOnly) {
-        if (!await verify(models, model, signal)) throw Error('Модель неполна или повреждена. Нажмите «Скачать / исправить».');
+        if (!await checkModel(model, signal)) throw Error('Файлы модели не прошли проверку.');
       } else {
         const proxy = downloadProxy(config, password);
         await download(models, model, { signal, proxy, step: name => { job.step = name; } });
+        damaged.delete(model.id);
         job.step = 'Python · ONNX Runtime';
         await install(root, config, signal, proxy);
       }
@@ -176,14 +192,20 @@ export function createHost(root = dataRoot, makeEngine = (...args) => new Gigaam
       if (!model) fail('Неизвестная модель.');
       if (action === 'prepare') {
         if (engine?.info) return { ready: true };
-        if (packages().ready && await verify(models, model)) {
+        if (packages().ready && await checkModel(model)) {
           verified = config.model;
           return { ready: true };
         }
         if (!config.autoDownload) fail('Автозагрузка выключена. Откройте настройки GigaAM.', 'not_installed', 409);
       }
       if (config.model === model.id && action !== 'verify') await unload();
-      if (action === 'remove') { verified = null; await removeModel(models, model); task = { state: 'idle' }; return {}; }
+      if (action === 'remove') {
+        verified = null;
+        await removeModel(models, model);
+        damaged.delete(model.id);
+        task = { state: 'idle' };
+        return {};
+      }
       return { task: launch(model, action === 'verify') };
     }
     if (action === 'start') {

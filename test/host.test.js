@@ -107,8 +107,66 @@ async function setup(t, final = { text: 'private', audioSeconds: 1 }) {
     await host.handler(req, { setHeader() {}, end(body) { result = JSON.parse(body); } });
     return result;
   };
-  return { host, request, stops: () => calls };
+  return { host, request, root, stops: () => calls };
 }
+
+async function waitForTask(host) {
+  const deadline = Date.now() + 5000;
+  while (host.state().task.state === 'running') {
+    assert.ok(Date.now() < deadline, 'model task timed out');
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+  return host.state().task.state;
+}
+
+test('repair follows a failed checksum for one model and clears on recheck, recovery or removal', async t => {
+  const { host, request, root } = await setup(t);
+  const target = path.join(root, 'models', stub.id, 'm.onnx');
+  const damaged = () => host.state().models.filter(m => m.needsRepair).map(m => m.id);
+  async function run(action, status, id = stub.id) {
+    assert.ok((await request(action, id)).ok);
+    assert.equal(await waitForTask(host), status);
+  }
+  await run('verify', 'done');
+  assert.deepEqual(damaged(), []);
+  await writeFile(target, Buffer.alloc(content.length));
+  assert.deepEqual(damaged(), []);
+  await run('verify', 'error');
+  assert.deepEqual(damaged(), [stub.id]);
+  const other = { ...stub, id: 'fixture-other' };
+  catalog.set(other.id, other);
+  t.after(() => catalog.delete(other.id));
+  await download(path.join(root, 'models'), other, { fetchFile: (_, f) => writeFile(f, content) });
+  await run('verify', 'done', other.id);
+  assert.deepEqual(damaged(), [stub.id]);
+  await writeFile(target, content);
+  await run('verify', 'done');
+  assert.deepEqual(damaged(), []);
+  await writeFile(target, Buffer.alloc(content.length));
+  await run('verify', 'error');
+  await writeFile(target + '.part', content);
+  await run('download', 'done');
+  assert.deepEqual(damaged(), []);
+  await writeFile(target, Buffer.alloc(content.length));
+  assert.equal((await request('start')).error.code, 'corrupt');
+  assert.deepEqual(damaged(), [stub.id]);
+  assert.ok((await request('remove', stub.id)).ok);
+  await download(path.join(root, 'models'), stub, { fetchFile: (_, f) => writeFile(f, content) });
+  assert.deepEqual(damaged(), []);
+});
+
+test('cancelled checks and proxy failures do not flag a good model for repair', async t => {
+  const { host, request } = await setup(t);
+  const { task } = await request('verify', stub.id);
+  assert.ok((await request('pause', task.id)).ok);
+  assert.equal(await waitForTask(host), 'paused');
+  assert.ok((await request('update-settings', '', Buffer.from(JSON.stringify({
+    proxy:'http://localhost:8888', proxyUser:'fixture',
+  })))).ok);
+  await request('download', stub.id);
+  assert.equal(await waitForTask(host), 'error');
+  assert.ok(host.state().models.every(m => !m.needsRepair));
+});
 
 test('a delayed cancel or audio chunk from an old ID cannot end the new session', async t => {
   const { host, request, stops } = await setup(t);

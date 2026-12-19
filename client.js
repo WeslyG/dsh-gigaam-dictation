@@ -536,9 +536,12 @@ window.__ModuleLoader__.load({
         }));
       const models = group(tr('Модели на компьютере', 'Local models'),
         ...snapshot.models.map(m => row(
-          actions(title(m), m.complete && h(Tag, { tone: 'success' }, tr('Скачано', 'Downloaded'))),
+          actions(title(m), m.complete && (m.needsRepair
+            ? h(Tag, { tone: 'warning' }, tr('Повреждена', 'Damaged'))
+            : h(Tag, { tone: 'success' }, tr('Скачано', 'Downloaded')))),
           actions(
-            btn(m.complete ? tr('Исправить', 'Repair') : m.bytes ? tr('Докачать', 'Resume') : tr('Скачать', 'Download'),
+            (!m.complete || m.needsRepair) && btn(
+              m.complete ? tr('Исправить', 'Repair') : m.bytes ? tr('Докачать', 'Resume') : tr('Скачать', 'Download'),
               () => command('download', m.id), blocked),
             m.complete && btn(tr('Проверить', 'Verify'), () => command('verify', m.id)),
             m.present && remove('remove', m.id, tr('Удалить', 'Delete'))),

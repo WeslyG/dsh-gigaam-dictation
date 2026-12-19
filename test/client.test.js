@@ -118,6 +118,31 @@ function settingsFixture() {
   return { ui, control, data, requests, leave: () => onLeave() };
 }
 
+test('downloaded models offer only verify and delete until an integrity check fails', async () => {
+  const { control, data, requests } = settingsFixture();
+  const model = data.models[0];
+  const button = label => control('Button', el => el.c.includes(label));
+  assert.ok(button('Скачать'));
+  Object.assign(model, {present:true, bytes:25});
+  assert.ok(button('Докачать'));
+  assert.equal(button('Исправить'), undefined);
+  Object.assign(model, {complete:true, bytes:100});
+  data.task = {state:'error', model:model.id, error:'Network error'};
+  assert.ok(button('Проверить'));
+  assert.ok(button('Удалить'));
+  for (const label of ['Исправить','Скачать','Докачать']) assert.equal(button(label), undefined);
+  model.needsRepair = true;
+  assert.ok(control('Tag', el => el.props.tone === 'warning'));
+  const repair = button('Исправить');
+  // The status response after a successful repair carries a fresh inventory.
+  data.models = [{...model, needsRepair:false}];
+  await repair.props.onClick();
+  assert.deepEqual(requests, ['download']);
+  assert.equal(button('Исправить'), undefined);
+  assert.ok(button('Проверить'));
+  assert.ok(button('Удалить'));
+});
+
 test('menus and switches save immediately without a form, even alongside an invalid number', async () => {
   const { ui, control, data, requests } = settingsFixture();
   assert.equal(find(ui(), el => el.type === primitives.SettingsForm), undefined);
