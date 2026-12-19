@@ -1,0 +1,27 @@
+name: Выпуск
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Проверки и упаковка
+        run: |
+          test "v$(node -p 'require("./package.json").version')" = "$GITHUB_REF_NAME"
+          npm run check
+          npm pack --ignore-scripts
+          node scripts/audit.js > SHA256SUMS
+          awk '/^## /{if (seen++) exit; next} seen {print}' CHANGELOG.md > notes.md
+      - name: Создать релиз с npm-архивом
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" *.tgz SHA256SUMS --verify-tag --title "Диктовка GigaAM $GITHUB_REF_NAME" --notes-file notes.md

@@ -1,0 +1,46 @@
+{
+  "name": "GigaAM v4",
+  "adapter": "moonbox-rnnt-v4",
+  "repo": "moonbox-dev/GigaAM-v4-ONNX",
+  "revision": "9c783983cc057a6aaa178342daa7cad0c97a7140",
+  "common": {
+    "advance.onnx": [
+      12753375,
+      "82d73ee0ebc40c5fd44464a295beec2452f5eb36058a3ab2f81f668ccdbcf3cb"
+    ],
+    "config.json": [
+      105,
+      "c963d0329f2f659d052cb19da6fed8759b5de8748b3ac9950438ace119070ead"
+    ],
+    "e2e_tokenizer.model": [
+      14686,
+      "f547bcb38e071694ef1ddb25d9d40c86b4ab88cd0b16ab9fd52f27dd52c48e39"
+    ],
+    "mel_filters.npy": [
+      41344,
+      "f4a5a69fa2be7cb339e695afdd8124ea05ec5f715428983fb5ed9555fcb9dcca"
+    ],
+    "raw_tokenizer.model": [
+      15374,
+      "dcbe2598d1b374065091832970593a06065d498a43fbb1787de73e180d0556bc"
+    ],
+    "LICENSE": [
+      1061,
+      "d02ed0afc408cb4ed5eb34b233096ad8c3db8b6751cd9385276a6725dbf92925"
+    ]
+  },
+  "variants": {
+    "fp16": {
+      "encoder.onnx": [
+        477277118,
+        "b6c400122e3cf3c66e810922c82c892873b0140e4e25dd1c12e219a36e91b248"
+      ]
+    },
+    "int4": {
+      "encoder.onnx": [
+        155558766,
+        "0df3b07ef590745e392f4b230d2100737e46ccd809ba17c146c9dd6e4ead3e92"
+      ]
+    }
+  }
+}

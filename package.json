@@ -1,0 +1,70 @@
+{
+  "name": "dsh-gigaam-dictation",
+  "version": "2.0.0",
+  "description": "Локальная диктовка GigaAM для DeepSeek Harness на Windows и macOS",
+  "type": "module",
+  "license": "MIT",
+  "author": "WeslyG",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/WeslyG/dsh-gigaam-dictation.git"
+  },
+  "homepage": "https://github.com/WeslyG/dsh-gigaam-dictation#readme",
+  "bugs": "https://github.com/WeslyG/dsh-gigaam-dictation/issues",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "gigaam",
+    "speech-recognition",
+    "dictation",
+    "onnx"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "check": "node --check index.js && node --check client.js && npm test",
+    "prepack": "npm run check",
+    "smoke": "node scripts/smoke.js",
+    "audit": "node scripts/audit.js"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "lib/*.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "runtime/worker.py",
+    "models-catalog/*.json",
+    "THIRD_PARTY_NOTICES.md",
+    "CHANGELOG.md"
+  ],
+  "engines": {
+    "node": ">=22",
+    "dsh": "^0.3.0-rc.4"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
+    }
+  }
+}
